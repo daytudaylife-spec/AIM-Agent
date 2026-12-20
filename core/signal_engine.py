@@ -1,0 +1,118 @@
+import pandas as pd
+from core.indicators import (
+    calculate_rsi, calculate_ema, calculate_macd,
+    calculate_atr, calculate_support_resistance
+)
+
+def analyze_asset(symbol, df, geopolitics_score=0):
+    """
+    Analyze a single asset using deterministic technical indicators.
+    geopolitics_score: -10 to +10 modifier from geopolitics module.
+    """
+    if df is None or df.empty or len(df) < 50:
+        return {
+            "symbol": symbol,
+            "signal": "DATA UNAVAILABLE",
+            "score": 0,
+            "reasons": ["Insufficient market data (< 50 candles)"],
+            "price": None,
+            "rsi": None,
+            "ema20": None,
+            "ema50": None,
+            "stop_loss": None,
+            "suggested_allocation": 0,
+            "atr": None,
+            "support": None,
+            "resistance": None
+        }
+
+    close = df['Close']
+    high = df['High']
+    low = df['Low']
+
+    rsi = calculate_rsi(close, 14).iloc[-1]
+    ema20 = calculate_ema(close, 20).iloc[-1]
+    ema50 = calculate_ema(close, 50).iloc[-1]
+    macd, macd_signal, _ = calculate_macd(close)
+    atr = calculate_atr(high, low, close, 14).iloc[-1]
+    support, resistance = calculate_support_resistance(df)
+
+    price = float(close.iloc[-1])
+    reasons = []
+    score = 0
+
+    # Trend
+    if pd.notna(ema20) and pd.notna(ema50):
+        if ema20 > ema50:
+            score += 1
+            reasons.append("EMA20 > EMA50 (Uptrend)")
+        else:
+            score -= 1
+            reasons.append("EMA20 < EMA50 (Downtrend)")
+
+    # RSI
+    if pd.notna(rsi):
+        if rsi < 30:
+            score += 1
+            reasons.append(f"RSI Oversold ({rsi:.1f})")
+        elif rsi > 70:
+            score -= 1
+            reasons.append(f"RSI Overbought ({rsi:.1f})")
+        else:
+            reasons.append(f"RSI Neutral ({rsi:.1f})")
+
+    # MACD
+    if pd.notna(macd.iloc[-1]) and pd.notna(macd_signal.iloc[-1]):
+        if macd.iloc[-1] > macd_signal.iloc[-1]:
+            score += 1
+            reasons.append("MACD Bullish")
+        else:
+            score -= 1
+            reasons.append("MACD Bearish")
+
+    # Support / Resistance
+    if price <= support * 1.02:
+        score += 1
+        reasons.append("Near Support Zone")
+    if price >= resistance * 0.98:
+        score -= 1
+        reasons.append("Near Resistance Zone")
+
+    # --- Geopolitics Modifier ---
+    if geopolitics_score >= 3:
+        score += 1
+        reasons.append("Geopolitics: Bullish sentiment (+1)")
+    elif geopolitics_score <= -3:
+        score -= 1
+        reasons.append("Geopolitics: Bearish sentiment (-1)")
+    else:
+        reasons.append(f"Geopolitics: Neutral ({geopolitics_score})")
+
+    # Signal Classification
+    if score >= 3:
+        signal = "BUY CANDIDATE"
+    elif score == 2:
+        signal = "WATCH"
+    elif score == 1:
+        signal = "WAIT"
+    elif score <= -2:
+        signal = "EXIT REVIEW"
+    else:
+        signal = "WAIT"
+
+    stop_loss = round(price - (2.0 * atr), 2) if pd.notna(atr) else None
+
+    return {
+        "symbol": symbol,
+        "signal": signal,
+        "score": score,
+        "reasons": reasons,
+        "price": round(price, 2),
+        "rsi": round(float(rsi), 2) if pd.notna(rsi) else None,
+        "ema20": round(float(ema20), 2) if pd.notna(ema20) else None,
+        "ema50": round(float(ema50), 2) if pd.notna(ema50) else None,
+        "stop_loss": stop_loss,
+        "atr": round(float(atr), 2) if pd.notna(atr) else None,
+        "support": support,
+        "resistance": resistance
+    }
