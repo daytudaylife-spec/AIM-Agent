@@ -260,18 +260,23 @@ def run_scan_cycle(auto_trade=False):
         # Auto buy logic: if BUY CANDIDATE and auto trade enabled
         if auto_trade and engine.portfolio.get("auto_trade_enabled", False):
             if analysis["signal"] == "BUY CANDIDATE" and analysis["price"]:
-                ok, msg = engine.auto_buy(
-                    symbol,
-                    analysis["price"],
-                    analysis["stop_loss"],
-                    reason=f"Auto scan - Score {analysis['score']}"
-                )
-                if ok:
-                    analysis["auto_executed"] = True
-                    analysis["auto_msg"] = msg
-                else:
+                # R:R check: only auto buy if potential gain >= 2x risk
+                if analysis.get("risk_reward_ratio", 0) < 2:
                     analysis["auto_executed"] = False
-                    analysis["auto_msg"] = msg
+                    analysis["auto_msg"] = "R:R too low (< 2:1)"
+                else:
+                    ok, msg = engine.auto_buy(
+                        symbol,
+                        analysis["price"],
+                        analysis["stop_loss"],
+                        reason=f"Auto scan - Score {analysis['score']}"
+                    )
+                    if ok:
+                        analysis["auto_executed"] = True
+                        analysis["auto_msg"] = msg
+                    else:
+                        analysis["auto_executed"] = False
+                        analysis["auto_msg"] = msg
 
         results.append(analysis)
 
@@ -476,12 +481,16 @@ if page == "Dashboard":
                             debit = settings.get("auto_debit", AUTO_DEBIT_PER_STOCK)
                             qty = int(debit / price) if price > 0 else 0
                             if qty > 0 and engine.can_auto_buy(price)[0]:
-                                ok, msg = engine.auto_buy(r['symbol'], price, r['stop_loss'], "Manual Quick Buy")
-                                if ok:
-                                    st.success(msg)
-                                    st.rerun()
+                                # R:R check: only buy if potential gain >= 2x risk
+                                if r.get("risk_reward_ratio", 0) < 2:
+                                    st.error("R:R too low (< 2:1) — skipping this buy candidate")
                                 else:
-                                    st.error(msg)
+                                    ok, msg = engine.auto_buy(r['symbol'], price, r['stop_loss'], "Manual Quick Buy")
+                                    if ok:
+                                        st.success(msg)
+                                        st.rerun()
+                                    else:
+                                        st.error(msg)
                             else:
                                 st.error("Insufficient virtual cash")
                     with colb2:

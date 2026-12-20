@@ -17,6 +17,11 @@ A self-sufficient, local-first Indian market intelligence and paper-trading agen
 4. **Geopolitics Sentiment** → Refreshes free RSS news headlines before every market scan. Combines with your manual view (Bullish/Bearish/Neutral) to boost or dampen technical signals.
 5. **Historical Backtesting** → Test your signal logic on old performance data (6 months of daily data) before trusting it.
 6. **Paper Trading Only** → No real brokerage, no real money. Evaluate your logic first.
+7. **Volume Confirmation** → Only BUY CANDIDATE if volume > 1.2× 20-day average. Prevents breakouts without participation. Score +1 when confirmed.
+8. **Signal Strength Score (0‑100)** → Normalized conviction from raw -5→+5 score. Shows how strong the signal is, not just what it is.
+9. **Risk:Reward ≥ 2:1 Filter** → Before any auto‑buy (scan or manual quick‑buy), require potential gain ≥ 2× risk. Protects capital from low‑quality setups.
+10. **Trailing Stop‑Loss** → Each position stores a trailing stop initialized to the entry stop‑loss. Carried forward in price updates; only moves up if price rises, never down.
+11. **Outcome‑Ready Logging** → All signal details (signal_strength, risk_reward_ratio, volume_confirmed) captured in `signals_log.json` for post‑scan analysis and future learning loops.
 
 ---
 

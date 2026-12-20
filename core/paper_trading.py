@@ -121,6 +121,7 @@ class PaperTradingEngine:
             "entry_price": price,
             "current_price": price,
             "stop_loss": stop_loss,
+            "trailing_stop": stop_loss,
             "invested_amount": cost,
             "entry_date": str(datetime.now()),
             "reason": reason,
@@ -153,6 +154,9 @@ class PaperTradingEngine:
             current_val = pos["quantity"] * price
             pos["current_value"] = round(current_val, 2)
             pos["unrealized_pnl"] = round(current_val - invested, 2)
+            # Carry trailing stop forward (never move down, only updates if not set)
+            if pos["trailing_stop"] is None and pos["stop_loss"] is not None:
+                pos["trailing_stop"] = pos["stop_loss"]
             total_invested += invested
             total_current += current_val
         self.portfolio["invested"] = round(total_invested, 2)

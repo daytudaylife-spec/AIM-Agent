@@ -1,7 +1,7 @@
 import pandas as pd
 from core.indicators import (
     calculate_rsi, calculate_ema, calculate_macd,
-    calculate_atr, calculate_support_resistance
+    calculate_atr, calculate_support_resistance, calculate_volume_ma
 )
 
 def analyze_asset(symbol, df, geopolitics_score=0):
@@ -14,6 +14,7 @@ def analyze_asset(symbol, df, geopolitics_score=0):
             "symbol": symbol,
             "signal": "DATA UNAVAILABLE",
             "score": 0,
+            "signal_strength": 0,
             "reasons": ["Insufficient market data (< 50 candles)"],
             "price": None,
             "rsi": None,
@@ -23,7 +24,9 @@ def analyze_asset(symbol, df, geopolitics_score=0):
             "suggested_allocation": 0,
             "atr": None,
             "support": None,
-            "resistance": None
+            "resistance": None,
+            "volume_confirmed": False,
+            "risk_reward_ratio": 0
         }
 
     close = df['Close']
@@ -78,6 +81,23 @@ def analyze_asset(symbol, df, geopolitics_score=0):
         score -= 1
         reasons.append("Near Resistance Zone")
 
+    # Volume confirmation
+    volume_col = 'Volume' if 'Volume' in df.columns else ('volume' if 'volume' in df.columns else None)
+    if len(df) >= 20 and volume_col:
+        vol_ma = calculate_volume_ma(df[volume_col], 20).iloc[-1]
+        volume = float(df[volume_col].iloc[-1])
+        vol_ratio = volume / vol_ma if vol_ma > 0 else 1.0
+        volume_confirmed = vol_ratio > 1.2
+        if volume_confirmed:
+            score += 1
+            reasons.append(f"Volume Surge ({vol_ratio:.1f}x avg)")
+        else:
+            reasons.append(f"Volume Low ({vol_ratio:.1f}x avg)")
+    else:
+        volume_confirmed = False
+        volume = None
+        vol_ratio = 1.0
+
     # --- Geopolitics Modifier ---
     if geopolitics_score >= 3:
         score += 1
@@ -102,10 +122,22 @@ def analyze_asset(symbol, df, geopolitics_score=0):
 
     stop_loss = round(price - (2.0 * atr), 2) if pd.notna(atr) else None
 
+    # Signal strength: normalized 0-100 from raw score (-5 to +5)
+    signal_strength = round(max(0, min(100, ((score + 5) / 10.0) * 100)))
+
+    # Risk:Reward ratio (potential 2:1 target vs risk)
+    if pd.notna(stop_loss) and stop_loss < price:
+        risk = price - stop_loss
+        reward = 2 * risk  # 2:1 target
+        risk_reward_ratio = round(reward / risk, 2) if risk > 0 else 0
+    else:
+        risk_reward_ratio = 0
+
     return {
         "symbol": symbol,
         "signal": signal,
         "score": score,
+        "signal_strength": signal_strength,
         "reasons": reasons,
         "price": round(price, 2),
         "rsi": round(float(rsi), 2) if pd.notna(rsi) else None,
@@ -114,5 +146,7 @@ def analyze_asset(symbol, df, geopolitics_score=0):
         "stop_loss": stop_loss,
         "atr": round(float(atr), 2) if pd.notna(atr) else None,
         "support": support,
-        "resistance": resistance
+        "resistance": resistance,
+        "volume_confirmed": volume_confirmed,
+        "risk_reward_ratio": risk_reward_ratio
     }
