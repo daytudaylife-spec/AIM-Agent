@@ -1475,42 +1475,41 @@ elif page == "Portfolio":
 # ============================================================================
 elif page == "Trade History":
     st.markdown('<div class="section-header">', unsafe_allow_html=True)
-    st.title("📊 Trade Journal & Analytics")
+    st.title("📊 Agent Performance & Trade Journal")
     st.markdown('</div>', unsafe_allow_html=True)
     engine = st.session_state.engine
+    analytics = engine.get_performance_analytics()
+    decisions = engine.get_decision_log()
     trades = engine.get_trade_history()
-    stats = engine.get_performance_stats()
 
     if not trades:
         st.markdown('<div class="empty-state"><span class="empty-state-icon">📭</span>No trades yet. Start paper trading to build your journal.</div>', unsafe_allow_html=True)
     else:
-        # ===== PERFORMANCE SUMMARY CARDS =====
+        # Performance Summary Cards
         st.markdown('<div class="section-header">', unsafe_allow_html=True)
         st.markdown('<div class="section-title">📈 Performance Summary</div>', unsafe_allow_html=True)
         st.markdown('</div>', unsafe_allow_html=True)
 
-        col1, col2, col3, col4, col5 = st.columns(5)
+        col1, col2, col3, col4 = st.columns(4)
         with col1:
-            render_metric_card("Total Trades", str(stats["total_trades"]), "", "Total buy + sell trades")
+            render_metric_card("Agent Efficiency", f"{analytics['efficiency_score']}/100", grade_color, grade)
         with col2:
-            wr_class = "success" if stats["win_rate"] >= 50 else "danger"
-            render_metric_card("Win Rate", f"{stats['win_rate']}%", wr_class, f"{stats['winning_trades']}W / {stats['losing_trades']}L")
+            render_metric_card("Total Trades", str(analytics["total_trades"]), "", f"Open positions: {analytics['open_positions']}")
         with col3:
-            pnl_class = "success" if stats["total_pnl"] >= 0 else "danger"
-            render_metric_card("Net P&L", f"₹{stats['total_pnl']:,.2f}", pnl_class, f"Gross Profit: ₹{stats['gross_profit']:,.2f}")
+            wr_class = "success" if analytics["win_rate"] >= 50 else "danger"
+            render_metric_card("Win Rate", f"{analytics['win_rate']}%", wr_class, f"{analytics['winning_trades']}W / {analytics['losing_trades']}L")
         with col4:
-            render_metric_card("Profit Factor", f"{stats['profit_factor']:.2f}", "", "Gross Profit / Gross Loss")
-        with col5:
-            render_metric_card("Max Drawdown", f"{stats['max_loss']:,.2f}", "danger", "Worst single trade loss")
+            pnl_class = "success" if analytics["total_pnl"] >= 0 else "danger"
+            render_metric_card("Net P&L", f"₹{analytics['net_profit']:,.2f}", pnl_class, f"Profit Factor: {analytics['profit_factor']:.2f}")
 
         st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
 
-        # ===== MONTHLY P&L CHART =====
+        # Monthly P&L Chart
         st.markdown('<div class="section-header">', unsafe_allow_html=True)
         st.markdown('<div class="section-title">📊 Monthly P&L</div>', unsafe_allow_html=True)
         st.markdown('</div>', unsafe_allow_html=True)
 
-        monthly_pnl = stats.get("monthly_pnl", {})
+        monthly_pnl = analytics.get("monthly_pnl", {})
         if monthly_pnl:
             months = sorted(monthly_pnl.keys())
             monthly_values = [monthly_pnl[m] for m in months]
@@ -1537,12 +1536,12 @@ elif page == "Trade History":
 
         st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
 
-        # ===== SYMBOL PERFORMANCE =====
+        # Symbol Performance
         st.markdown('<div class="section-header">', unsafe_allow_html=True)
         st.markdown('<div class="section-title">📋 Performance by Symbol</div>', unsafe_allow_html=True)
         st.markdown('</div>', unsafe_allow_html=True)
 
-        symbol_perf = stats.get("symbol_performance", {})
+        symbol_perf = analytics.get("symbol_performance", {})
         if symbol_perf:
             sym_data = []
             for sym, s in sorted(symbol_perf.items(), key=lambda x: x[1]["total_pnl"], reverse=True):
@@ -1559,64 +1558,69 @@ elif page == "Trade History":
 
         st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
 
-        # ===== RISK METRICS =====
+        # Risk Metrics
         st.markdown('<div class="section-header">', unsafe_allow_html=True)
         st.markdown('<div class="section-title">⚠️ Risk Metrics</div>', unsafe_allow_html=True)
         st.markdown('</div>', unsafe_allow_html=True)
 
         risk_col1, risk_col2, risk_col3, risk_col4 = st.columns(4)
         with risk_col1:
-            render_metric_card("Max Win", f"₹{stats['max_win']:,.2f}", "success", "Best single trade")
+            render_metric_card("Max Win", f"₹{analytics['max_win']:,.2f}", "success", "Best single trade")
         with risk_col2:
-            render_metric_card("Max Loss", f"₹{stats['max_loss']:,.2f}", "danger", "Worst single trade")
+            render_metric_card("Max Loss", f"₹{analytics['max_loss']:,.2f}", "danger", "Worst single trade")
         with risk_col3:
-            render_metric_card("Avg Win", f"₹{stats['avg_win']:,.2f}", "success", "Average winning trade")
+            render_metric_card("Avg Win", f"₹{analytics['avg_win']:,.2f}", "success", "Average winning trade")
         with risk_col4:
-            render_metric_card("Avg Loss", f"₹{stats['avg_loss']:,.2f}", "danger", "Average losing trade")
+            render_metric_card("Avg Loss", f"₹{analytics['avg_loss']:,.2f}", "danger", "Average losing trade")
 
         st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
 
-        # ===== TRADE JOURNAL =====
+        # Decision Log
         st.markdown('<div class="section-header">', unsafe_allow_html=True)
-        st.markdown('<div class="section-title">✏️ Trade Journal & Notes</div>', unsafe_allow_html=True)
+        st.markdown('<div class="section-title">🧠 Decision Log — Why Each Trade Was Taken</div>', unsafe_allow_html=True)
         st.markdown('</div>', unsafe_allow_html=True)
-        st.caption("Add notes to document your reasoning for each trade. Review weekly to improve.")
+        st.caption("See exactly what indicators triggered each trade. Review weekly to improve signal quality.")
 
-        journal = engine.get_trade_journal()
-        if journal:
-            for i, t in enumerate(journal[::-1]):
+        if decisions:
+            for i, d in enumerate(decisions[::-1]):
                 actual_idx = len(trades) - 1 - i
-                pnl_val = t.get("pnl", 0)
+                pnl_val = d.get("pnl", 0)
                 pnl_color = "var(--success)" if pnl_val > 0 else ("var(--danger)" if pnl_val < 0 else "var(--text-muted)")
 
-                with st.expander(f"{t['type']} {t['symbol']} @ ₹{t['price']} - {t.get('date', '')[:10]}", expanded=False):
-                    col_j1, col_j2 = st.columns([5, 1])
-                    with col_j1:
+                sc = d.get("signal_context", {})
+                ec = d.get("exit_context", {})
+
+                with st.expander(f"{d['type']} {d['symbol']} @ ₹{d['price']} - {d.get('date', '')[:10]}", expanded=False):
+                    col_d1, col_d2 = st.columns([5, 1])
+                    with col_d1:
                         st.markdown(f"""
                         <div style="margin-bottom: 0.5rem;">
-                            <span style="color: var(--text-muted); font-size: 0.875rem;">Type:</span> <b>{t['type']}</b> &nbsp;
-                            <span style="color: var(--text-muted); font-size: 0.875rem;">Price:</span> <b>₹{t['price']}</b> &nbsp;
-                            <span style="color: var(--text-muted); font-size: 0.875rem;">Qty:</span> <b>{t['quantity']}</b> &nbsp;
-                            <span style="color: var(--text-muted); font-size: 0.875rem;">Date:</span> <b>{t['date'][:10]}</b>
+                            <span style="color: var(--text-muted); font-size: 0.875rem;">Type:</span> <b>{d['type']}</b> &nbsp;
+                            <span style="color: var(--text-muted); font-size: 0.875rem;">Price:</span> <b>₹{d['price']}</b> &nbsp;
+                            <span style="color: var(--text-muted); font-size: 0.875rem;">Qty:</span> <b>{d['quantity']}</b> &nbsp;
+                            <span style="color: var(--text-muted); font-size: 0.875rem;">Date:</span> <b>{d.get('date', '')[:10]}</b>
                         </div>
                         <div style="margin-bottom: 0.5rem;">
-                            <span style="color: var(--text-muted); font-size: 0.875rem;">Reason:</span> <b>{t.get('reason', 'N/A')}</b>
+                            <span style="color: var(--text-muted); font-size: 0.875rem;">Reason:</span> <b>{d.get('reason', 'N/A')}</b>
                         </div>
                         <div style="margin-bottom: 0.5rem;">
-                            <span style="color: var(--text-muted); font-size: 0.875rem;">P&L:</span> <b style="color: {pnl_color};">₹{t.get('pnl', 0):,.2f}</b>
+                            <span style="color: var(--text-muted); font-size: 0.875rem;">P&L:</span> <b style="color: {pnl_color};">₹{pnl_val:,.2f}</b>
+                        </div>
+                        <div style="margin-bottom: 0.5rem; font-size: 0.85rem; color: var(--text-muted);">
+                            <b>Signal Context:</b> RSI={sc.get('rsi','N/A')} | EMA20={sc.get('ema20','N/A')} | EMA50={sc.get('ema50','N/A')} | MACD={sc.get('macd_signal','N/A')} | Volume={sc.get('volume_confirmed','N/A')} | Geo Score={sc.get('geo_score','N/A')}
                         </div>
                         """, unsafe_allow_html=True)
 
-                        existing_notes = t.get("notes", "")
+                        existing_notes = d.get("notes", "")
                         new_notes = st.text_area(
                             "Trade Notes",
                             value=existing_notes,
                             key=f"journal_notes_{actual_idx}",
                             placeholder="Why did you take this trade? What was your thesis? What did you learn?",
-                            height=100,
+                            height=80,
                             label_visibility="collapsed"
                         )
-                    with col_j2:
+                    with col_d2:
                         st.write("")
                         st.write("")
                         if st.button("💾 Save", key=f"save_journal_{actual_idx}", width='stretch', type="primary"):
@@ -1629,7 +1633,7 @@ elif page == "Trade History":
 
         st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
 
-        # ===== CSV EXPORT =====
+        # CSV Export
         st.markdown('<div class="section-header">', unsafe_allow_html=True)
         st.markdown('<div class="section-title">📥 Export Data</div>', unsafe_allow_html=True)
         st.markdown('</div>', unsafe_allow_html=True)
@@ -1653,10 +1657,6 @@ elif page == "Trade History":
                 mime="text/csv",
                 width='stretch'
             )
-
-# ============================================================================
-# WATCHLIST
-# ============================================================================
 elif page == "Watchlist":
     st.markdown('<div class="section-header">', unsafe_allow_html=True)
     st.title("📋 Manage Watchlist")

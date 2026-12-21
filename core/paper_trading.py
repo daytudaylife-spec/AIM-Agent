@@ -199,10 +199,11 @@ class PaperTradingEngine:
             return False, qty, cost
         return True, qty, cost
 
-    def auto_buy(self, symbol, price, stop_loss, reason="Auto Buy - Geopolitics + Technical", notes=""):
+    def auto_buy(self, symbol, price, stop_loss, reason="Auto Buy - Geopolitics + Technical", notes="", signal_context=None):
         """
         Auto debit ₹500 (configurable) from Cash Wallet and create position.
         Moves amount from Cash -> Invested wallet.
+        signal_context: dict with RSI, EMA, MACD, volume, geo score, etc. for auto-decision tracking.
         """
         if not self.portfolio.get("auto_trade_enabled", False):
             return False, "Auto trading is disabled in Settings"
@@ -232,6 +233,7 @@ class PaperTradingEngine:
             "entry_date": str(datetime.now()),
             "reason": reason,
             "notes": notes,
+            "signal_context": signal_context or {},
             "status": "OPEN"
         }
 
@@ -245,11 +247,298 @@ class PaperTradingEngine:
             "date": str(datetime.now()),
             "reason": reason,
             "notes": notes,
+            "signal_context": signal_context or {},
             "status": "OPEN"
         }
         self.trades.append(trade_entry)
         self.save()
         return True, f"Auto Buy {qty}×{symbol} @ ₹{price} | Debited ₹{cost} from Cash Wallet"
+
+    def sell_position(self, symbol, price=None, reason="Manual Exit", notes="", exit_context=None):
+        """
+        Sell a position: Invested -> Cash, calculate realized gain/loss.
+        exit_context: dict with exit RSI, MACD, reason for exit, etc.
+        """
+        positions = self.portfolio.get("positions", {})
+        if symbol not in positions:
+            return False, "No position to sell"
+
+        pos = positions[symbol]
+        if price is None:
+            return False, "Exit price required"
+
+        qty = pos["quantity"]
+        proceeds = round(qty * price, 2)
+        txn_cost = round(proceeds * TRANSACTION_COST_PERCENT / 100, 2)
+        net_proceeds = proceeds - txn_cost
+        invested = pos.get("invested_amount", qty * pos.get("entry_price", 0))
+        realized_pnl = round(net_proceeds - invested, 2)
+
+        # Move from Invested to Cash
+        self.portfolio["invested"] = round(self.portfolio.get("invested", 0) - invested, 2)
+        self.portfolio["cash"] = round(self.portfolio.get("cash", 0) + net_proceeds, 2)
+        # Realized gain goes to Realized Gains wallet (preserved across price updates)
+        self.portfolio["realized_gains"] = round(self.portfolio.get("realized_gains", 0) + realized_pnl, 2)
+
+        del positions[symbol]
+
+        self.trades.append({
+            "type": "SELL",
+            "symbol": symbol,
+            "quantity": qty,
+            "price": price,
+            "total": proceeds,
+            "txn_cost": txn_cost,
+            "pnl": realized_pnl,
+            "date": str(datetime.now()),
+            "reason": reason,
+            "notes": notes,
+            "exit_context": exit_context or {},
+            "status": "CLOSED"
+        })
+        self.save()
+        return True, f"Sell {symbol} @ ₹{price} | Realized P&L: ₹{realized_pnl}"
+
+    def update_trade_notes(self, trade_index, notes):
+        """Add/update notes on a specific trade by index."""
+        if 0 <= trade_index < len(self.trades):
+            self.trades[trade_index]["notes"] = notes
+            self.save()
+            return True, "Notes updated"
+        return False, "Trade not found"
+
+    def get_trade_history(self):
+        return self.trades
+
+    def get_cash(self):
+        return self.portfolio.get("cash", 0)
+
+    def set_auto_trade(self, enabled):
+        self.portfolio["auto_trade_enabled"] = bool(enabled)
+        self.save()
+
+    # ---------------- EXPORT TO CSV ----------------
+    def export_trades_csv(self):
+        """Export trade history to CSV string."""
+        if not self.trades:
+            return "type,symbol,quantity,price,total,txn_cost,pnl,date,reason,notes,status\n"
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=[
+            "type", "symbol", "quantity", "price", "total", "txn_cost",
+            "pnl", "date", "reason", "notes", "status"
+        ])
+        writer.writeheader()
+        for t in self.trades:
+            writer.writerow({k: t.get(k, "") for k in writer.fieldnames})
+        return output.getvalue()
+
+    def export_positions_csv(self):
+        """Export open positions to CSV string."""
+        positions = self.get_open_positions()
+        if not positions:
+            return "symbol,quantity,entry_price,current_price,stop_loss,trailing_stop,invested_amount,current_value,unrealized_pnl,entry_date,reason,status\n"
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=[
+            "symbol", "quantity", "entry_price", "current_price", "stop_loss",
+            "trailing_stop", "invested_amount", "current_value", "unrealized_pnl",
+            "entry_date", "reason", "status"
+        ])
+        writer.writeheader()
+        for symbol, pos in positions.items():
+            row = {"symbol": symbol}
+            row.update(pos)
+            writer.writerow({k: row.get(k, "") for k in writer.fieldnames})
+        return output.getvalue()
+
+    # ---------------- AUTOMATED ANALYTICS & EFFICIENCY ----------------
+    def get_performance_analytics(self):
+        """
+        Auto-calculate complete performance metrics from all completed trades.
+        Returns dict with all efficiency metrics.
+        """
+        sell_trades = [t for t in self.trades if t["type"] == "SELL"]
+        buy_trades = [t for t in self.trades if t["type"] == "BUY"]
+
+        if not sell_trades:
+            return {
+                "total_trades": 0,
+                "completed_trades": 0,
+                "open_positions": len(self.get_open_positions()),
+                "win_rate": 0.0,
+                "total_pnl": 0.0,
+                "gross_profit": 0.0,
+                "gross_loss": 0.0,
+                "net_profit": 0.0,
+                "avg_win": 0.0,
+                "avg_loss": 0.0,
+                "profit_factor": 0.0,
+                "max_win": 0.0,
+                "max_loss": 0.0,
+                "efficiency_score": 0.0,
+                "efficiency_grade": "N/A",
+                "consecutive_wins": 0,
+                "consecutive_losses": 0,
+                "max_consecutive_wins": 0,
+                "max_consecutive_losses": 0,
+                "monthly_pnl": {},
+                "symbol_performance": {},
+                "recommendation": "No completed trades yet. Run paper trading first."
+            }
+
+        pnls = [t.get("pnl", 0) for t in sell_trades]
+        winning = [t for t in sell_trades if t.get("pnl", 0) > 0]
+        losing = [t for t in sell_trades if t.get("pnl", 0) < 0]
+        breakeven = [t for t in sell_trades if t.get("pnl", 0) == 0]
+
+        gross_profit = sum(t.get("pnl", 0) for t in winning)
+        gross_loss = abs(sum(t.get("pnl", 0) for t in losing))
+        total_pnl = gross_profit - gross_loss
+
+        win_count = len(winning)
+        loss_count = len(losing)
+        total_count = len(sell_trades)
+        win_rate = (win_count / total_count * 100) if total_count > 0 else 0.0
+
+        avg_win = gross_profit / win_count if win_count > 0 else 0.0
+        avg_loss = gross_loss / loss_count if loss_count > 0 else 0.0
+
+        profit_factor = gross_profit / gross_loss if gross_loss > 0 else float('inf') if gross_profit > 0 else 0.0
+
+        max_win = max([t.get("pnl", 0) for t in winning]) if winning else 0.0
+        max_loss = min([t.get("pnl", 0) for t in losing]) if losing else 0.0
+
+        # Consecutive tracking
+        consec_wins = 0
+        consec_losses = 0
+        max_consec_wins = 0
+        max_consec_losses = 0
+        for t in sell_trades:
+            pnl = t.get("pnl", 0)
+            if pnl > 0:
+                consec_wins += 1
+                consec_losses = 0
+                max_consec_wins = max(max_consec_wins, consec_wins)
+            elif pnl < 0:
+                consec_losses += 1
+                consec_wins = 0
+                max_consec_losses = max(max_consec_losses, consec_losses)
+            else:
+                consec_wins = 0
+                consec_losses = 0
+
+        # Monthly P&L
+        monthly_pnl = {}
+        for t in sell_trades:
+            d = t.get("date", "")
+            if d:
+                m = d[:7]
+                monthly_pnl[m] = monthly_pnl.get(m, 0) + t.get("pnl", 0)
+
+        # Symbol performance
+        sym_perf = {}
+        for t in sell_trades:
+            s = t.get("symbol", "Unknown")
+            p = t.get("pnl", 0)
+            if s not in sym_perf:
+                sym_perf[s] = {"trades": 0, "wins": 0, "losses": 0, "total_pnl": 0.0}
+            sym_perf[s]["trades"] += 1
+            sym_perf[s]["total_pnl"] += p
+            if p > 0:
+                sym_perf[s]["wins"] += 1
+            elif p < 0:
+                sym_perf[s]["losses"] += 1
+        for s in sym_perf:
+            s_data = sym_perf[s]
+            s_data["win_rate"] = (s_data["wins"] / s_data["trades"] * 100) if s_data["trades"] > 0 else 0.0
+            s_data["avg_pnl"] = s_data["total_pnl"] / s_data["trades"] if s_data["trades"] > 0 else 0.0
+
+        # Efficiency Score (0-100)
+        score = 0.0
+        if total_count > 0:
+            score += win_rate * 0.30  # 30% weight on win rate
+            score += min(profit_factor / 2.0, 1.0) * 25.0  # 25% weight on profit factor (cap at 2.0)
+            score += max(0, 100 - abs(max_loss) / max(abs(total_pnl), 1) * 100) * 0.20  # 20% drawdown safety
+            score += max(0, 100 - max_consec_losses * 10) * 0.15  # 15% loss streak penalty
+            score += max(0, 100 - len(sell_trades) * 0) * 0.15  # 15% activity bonus capped
+            score = round(min(100, max(0, score)), 1)
+
+        if score >= 80:
+            grade = "A - Excellent"
+            recommendation = "System performing well. Consider small real capital."
+        elif score >= 60:
+            grade = "B - Good"
+            recommendation = "Decent performance. Consider small real capital with tight stops."
+        elif score >= 40:
+            grade = "C - Average"
+            recommendation = "Needs improvement. Continue paper trading."
+        elif score >= 20:
+            grade = "D - Poor"
+            recommendation = "Not ready. Significant strategy issues."
+        else:
+            grade = "F - Fail"
+            recommendation = "Do not trade real money. Strategy needs complete review."
+
+        return {
+            "total_trades": total_count,
+            "completed_trades": total_count,
+            "open_positions": len(self.get_open_positions()),
+            "win_rate": round(win_rate, 2),
+            "total_pnl": round(total_pnl, 2),
+            "gross_profit": round(gross_profit, 2),
+            "gross_loss": round(gross_loss, 2),
+            "net_profit": round(total_pnl, 2),
+            "avg_win": round(avg_win, 2),
+            "avg_loss": round(avg_loss, 2),
+            "profit_factor": round(profit_factor, 2) if profit_factor != float('inf') else float('inf'),
+            "max_win": round(max_win, 2),
+            "max_loss": round(max_loss, 2),
+            "efficiency_score": score,
+            "efficiency_grade": grade,
+            "consecutive_wins": consec_wins,
+            "consecutive_losses": consec_losses,
+            "max_consecutive_wins": max_consec_wins,
+            "max_consecutive_losses": max_consec_losses,
+            "monthly_pnl": monthly_pnl,
+            "symbol_performance": sym_perf,
+            "recommendation": recommendation
+        }
+
+    def get_decision_log(self):
+        """
+        Return all trades with full decision context (why each trade was taken).
+        """
+        trades = self.get_trade_history()
+        log = []
+        for t in trades:
+            entry = {
+                "date": t.get("date", ""),
+                "type": t.get("type", ""),
+                "symbol": t.get("symbol", ""),
+                "price": t.get("price", 0),
+                "pnl": t.get("pnl", 0),
+                "reason": t.get("reason", ""),
+                "signal_context": t.get("signal_context", {}),
+                "exit_context": t.get("exit_context", {}),
+                "notes": t.get("notes", "")
+            }
+            log.append(entry)
+        return log
+
+    def get_auto_scan_summary(self):
+        """
+        Summary of what the agent did during auto-scans.
+        """
+        buys = [t for t in self.trades if t["type"] == "BUY"]
+        sells = [t for t in self.trades if t["type"] == "SELL"]
+        return {
+            "total_auto_buys": len(buys),
+            "total_auto_sells": len(sells),
+            "symbols_traded": list(set(t.get("symbol", "") for t in self.trades)),
+            "most_traded_symbol": max(
+                [t.get("symbol", "") for t in self.trades],
+                key=lambda x: sum(1 for t in self.trades if t.get("symbol") == x)
+            ) if self.trades else None
+        }
 
     def update_position_prices(self, current_prices):
         """Update current prices and calculate gains for all positions."""
