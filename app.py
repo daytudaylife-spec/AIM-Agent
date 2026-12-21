@@ -263,6 +263,26 @@ def run_scan_cycle(auto_trade=False, items=None):
                     best_params = tuned
                     st.success(f"Auto-tuned signal parameters (score {tuned.get('score', 0)}).")
 
+    # Determine effective params and whether adaptive was used
+    if best_params:
+        params_source = "adaptive tuned"
+        effective_rsi_oversold = best_params.get("rsi_oversold", 30)
+        effective_rsi_overbought = best_params.get("rsi_overbought", 70)
+        effective_volume_ratio = best_params.get("volume_ratio", 1.2)
+        effective_atr_multiplier = best_params.get("atr_multiplier", 2.0)
+        effective_buy_threshold = best_params.get("buy_threshold", 3)
+        effective_rr_gate = best_params.get("rr_gate", 2.0)
+        effective_geo_weight = best_params.get("geo_weight", 1)
+    else:
+        params_source = "default thresholds"
+        effective_rsi_oversold = 30
+        effective_rsi_overbought = 70
+        effective_volume_ratio = 1.2
+        effective_atr_multiplier = 2.0
+        effective_buy_threshold = 3
+        effective_rr_gate = 2.0
+        effective_geo_weight = 1
+
     if items is None:
         items = load_watchlist()
     engine = st.session_state.engine
@@ -272,6 +292,16 @@ def run_scan_cycle(auto_trade=False, items=None):
         symbol = item["symbol"]
         df = fetch_ohlcv(symbol, period="1mo", interval="1h")
         analysis = analyze_asset(symbol, df, geopolitics_score=geo_score, params=best_params)
+        
+        # Attach effective params info for UI transparency
+        analysis["params_source"] = params_source
+        analysis["effective_rsi_oversold"] = effective_rsi_oversold
+        analysis["effective_rsi_overbought"] = effective_rsi_overbought
+        analysis["effective_volume_ratio"] = effective_volume_ratio
+        analysis["effective_atr_multiplier"] = effective_atr_multiplier
+        analysis["effective_buy_threshold"] = effective_buy_threshold
+        analysis["effective_rr_gate"] = effective_rr_gate
+        analysis["effective_geo_weight"] = effective_geo_weight
         analysis["category"] = item.get("category", "")
 
         # Auto buy logic: if BUY CANDIDATE and auto trade enabled
@@ -362,6 +392,39 @@ if page == "Dashboard":
 
     st.divider()
 
+    # --- 25% Agent Activity Panel (left) ---
+    with st.sidebar:
+        st.subheader("🤖 Agent Activity")
+        # Scanning status
+        if st.session_state.get("scanner") and st.session_state.scanner and st.session_state.scanner.is_alive():
+            st.info("🔄 Auto-scanning active")
+            st.caption(f"Last scan: {st.session_state.get('last_scan_time', 'N/A')[:16]}")
+        else:
+            st.info("⏸ Auto-scanning stopped")
+        
+        # Auto-trade status
+        auto_trade = engine.portfolio.get("auto_trade_enabled", False)
+        st.toggle("Auto Trade", value=auto_trade, disabled=True)
+        if auto_trade:
+            st.success("Auto-trading enabled — up to ₹500 per stock on BUY CANDIDATE signals")
+        else:
+            st.info("Auto-trading disabled — manual decisions only")
+        
+        # Recent executions
+        st.caption("**Recent Executions:**")
+        trades = engine.get_trade_history()
+        if trades:
+            for t in trades[-3:]:  # show last 3
+                side = "BUY" if t["type"] == "BUY" else "SELL"
+                st.caption(f"{side}: {t['symbol']} @ ₹{t['price']} ({t['type']})")
+        else:
+            st.caption("No executions yet")
+        
+        st.divider()
+        st.caption("Agent decisions are rule-based (RSI, EMA, MACD, ATR, volume + geopolitics)")
+        st.caption("R:R ≥ 2:1 filter applied automatically")
+
+    # --- 50% Main Content Area ---
     # Refresh geopolitics on dashboard load
     geo = refresh_geopolitics()
     st.session_state.geo_data = geo
@@ -410,17 +473,9 @@ if page == "Dashboard":
             st.success("Geopolitics refreshed.")
             st.rerun()
 
-    if st.button("📡 Scan All Segments (Top 15 Each)", type="secondary", use_container_width=True):
-        segment_items = build_segment_items(top_n=15)
-        results, geo = run_scan_cycle(auto_trade=False, items=segment_items)
-        st.session_state.last_scan_results = results
-        # Keep geopolitics too
-        st.session_state.geo_data = geo
-        st.success(f"Scan complete across {len(segment_items)} symbols from all segments. Analyzed {len(results)} assets.")
-        st.rerun()
-
     st.divider()
 
+    # --- 25% Right Panel (scan results + signals) ---
     # Latest Signals + Signal Distribution Chart
     st.subheader("📈 Latest Market Signals")
     if st.session_state.last_scan_results:
@@ -452,22 +507,20 @@ if page == "Dashboard":
             height=280,
             font=dict(size=12)
         )
-        chart_col, table_col = st.columns([1, 2])
-        with chart_col:
-            st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, use_container_width=True)
 
         # --- Signal table ---
-        with table_col:
+        with st.expander("📋 View Signal Details", expanded=False):
             signal_df = pd.DataFrame([{
                 "Symbol": r["symbol"],
                 "Category": r.get("category", ""),
                 "Signal": r["signal"],
                 "Price": r["price"],
                 "RSI": r["rsi"],
-                "EMA20": r["ema20"],
-                "EMA50": r["ema50"],
-                "Stop Loss": r["stop_loss"],
                 "Score": r["score"],
+                "R:R": r.get("risk_reward_ratio", 0),
+                "Strength": int(r.get("signal_strength", 0)),
+                "Source": r["params_source"],
                 "Auto": "✅" if r.get("auto_executed") else ("❌" if r.get("auto_executed") is False else "—")
             } for r in results])
 
@@ -479,9 +532,39 @@ if page == "Dashboard":
                 elif val == "WATCH":
                     return "background-color: #451a03; color: #fcd34d; font-weight: 700; border-radius: 4px;"
                 else:
-                    return "background-color: #334155; color: #cbd5e1; font-weight: 600; border-radius: 4px;"
+                    return "background-color: #334155; color: #cbd5e1; font-weight: 700; border-radius: 4px;"
 
             st.dataframe(signal_df.style.map(highlight_signal, subset=["Signal"]), use_container_width=True)
+
+        # --- Per-symbol transparency details ---
+        for r in results:
+            with st.expander(f"🔍 {r['symbol']} — Thresholds & Execution"):
+                st.write(
+                    f"**Signal:** {r['signal']} | **Score:** {r.get('score', 0)} | "
+                    f"**Strength:** {int(r.get('signal_strength', 0))}/100"
+                )
+                st.write(
+                    f"**Thresholds** ({r['params_source']}): "
+                    f"rsi_oversold={r.get('effective_rsi_oversold', 30)}, "
+                    f"rsi_overbought={r.get('effective_rsi_overbought', 70)}, "
+                    f"volume_ratio={r.get('effective_volume_ratio', 1.2)}, "
+                    f"atr_multiplier={r.get('effective_atr_multiplier', 2.0)}, "
+                    f"buy_threshold={r.get('effective_buy_threshold', 3)}, "
+                    f"rr_gate={r.get('effective_rr_gate', 2.0)}, "
+                    f"geo_weight={r.get('effective_geo_weight', 1)}"
+                )
+                st.write(
+                    f"**R:R:** {r.get('risk_reward_ratio', 0)}:1 | "
+                    f"Volume confirmed: {bool(r.get('volume_confirmed', False))}"
+                )
+                auto_state = r.get("auto_executed", None)
+                if auto_state is True:
+                    st.write(f"**Execution:** agent-initiated auto_buy — {r.get('auto_msg', 'executed')}")
+                elif auto_state is False:
+                    st.write(f"**Execution:** not executed — {r.get('auto_msg', 'auto_buy skipped')}")
+                else:
+                    st.write("**Execution:** manual (not auto)")
+                st.write(f"**Reasons:** {', '.join(r.get('reasons', []))}")
 
         st.divider()
 
@@ -523,7 +606,7 @@ if page == "Dashboard":
                         if st.button(f"Skip {r['symbol']}", key=f"skip_{r['symbol']}"):
                             st.info("Skipped.")
     else:
-        st.info("No scan results yet. Click 'Run Analysis' in the sidebar.")
+        st.info("No scan results yet. Click 'Scan All Segments' or go to **Run Analysis**.")
 
     st.divider()
 

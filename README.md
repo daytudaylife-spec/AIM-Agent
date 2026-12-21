@@ -21,8 +21,8 @@ A self-sufficient, local-first Indian market intelligence and paper-trading agen
 8. **Signal Strength Score (0‑100)** → Normalized conviction from raw -5→+5 score. Shows how strong the signal is, not just what it is.
 9. **Risk:Reward ≥ 2:1 Filter** → Before any auto‑buy (scan or manual quick‑buy), require potential gain ≥ 2× risk. Protects capital from low‑quality setups.
 10. **Trailing Stop‑Loss** → Each position stores a trailing stop initialized to the entry stop‑loss. Carried forward in price updates; only moves up if price rises, never down.
-12. **Adaptive Auto-Tune** → Optional learning layer that re-runs parameter sweeps on historical backtest results and auto-applies the best-performing signal thresholds (RSI bands, volume ratio, ATR multiplier, buy threshold, R:R gate) when enabled in Settings.
 11. **Outcome‑Ready Logging** → All signal details (signal_strength, risk_reward_ratio, volume_confirmed) captured in `signals_log.json` for post‑scan analysis and future learning loops.
+12. **Adaptive Auto-Tune** → Optional learning layer that re-runs parameter sweeps on historical backtest results and auto-applies the best-performing signal thresholds (RSI bands, volume ratio, ATR multiplier, buy threshold, R:R gate) when enabled in Settings.
 
 ---
 
@@ -45,6 +45,7 @@ AIM-Agent/
 │   ├── geopolitics.py     # RSS news sentiment + manual override
 │   ├── notifications.py   # Telegram Bot API + recipients
 │   ├── scheduler.py       # Hourly background scanner + geo refresh
+│   ├── optimizer.py       # Adaptive learning: param grid, auto-tune, outcome tracking
 │   └── backtest.py        # Historical backtest engine
 └── data/                  # Auto-created. All JSON files live here:
     ├── watchlist.json
@@ -55,6 +56,9 @@ AIM-Agent/
     ├── signals_log.json
     ├── geopolitics.json
     ├── backtest.json
+    ├── adaptive_best_params.json
+    ├── adaptive_tune_log.json
+    ├── signal_outcomes.json
     └── market_cache/      # Local market data cache
 ```
 
@@ -207,8 +211,6 @@ The best‑performing combo (by expectancy score) is saved to `data/adaptive_bes
 For details on how to enable and configure this, see the **Settings** page in the app.
 
 ---
-
-## 💰 How the 3-Wallet Strategy Works
 
 ## 💰 How the 3-Wallet Strategy Works
 

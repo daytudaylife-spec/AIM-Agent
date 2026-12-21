@@ -4,9 +4,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from config import (IST, ADAPTIVE_PARAM_GRID, ADAPTIVE_BEST_PARAMS_FILE,
-                    ADAPTIVE_TUNE_LOG_FILE)
+                    ADAPTIVE_TUNE_LOG_FILE, DATA_DIR)
 from core.backtest import run_backtest as _run_backtest
-from core.geopolitics import load_json as _load_json
+from core.geopolitics import load_json as _load_json, save_json as _save_json
 
 
 def param_grid():
@@ -138,3 +138,97 @@ def needs_retrain(days=30):
     except Exception:
         return True
     return datetime.now(IST) - last_dt > timedelta(days=days)
+
+
+def _outcomes_file():
+    return DATA_DIR / "signal_outcomes.json"
+
+
+def record_outcome(symbol, side, entry_price, exit_price, exit_reason,
+                   pnl, hold_days):
+    """Record an outcome for a trade (BUY→SELL or auto-buy→sell)."""
+    outcomes = _load_json(_outcomes_file(), [])
+    outcomes.append({
+        "symbol": symbol,
+        "side": side,
+        "entry_price": entry_price,
+        "exit_price": exit_price,
+        "exit_reason": exit_reason,
+        "pnl": pnl,
+        "hold_days": hold_days,
+        "date": datetime.now(IST).isoformat()
+    })
+    # Keep only last 200 outcomes to bound file size
+    if len(outcomes) > 200:
+        outcomes = outcomes[-200:]
+    _save_json(_outcomes_file(), outcomes)
+
+
+def load_outcomes():
+    """Load all recorded trade outcomes."""
+    return _load_json(_outcomes_file(), [])
+
+
+def outcome_stats(symbol=None):
+    """Return win rate, total trades, avg pnl for a symbol or all outcomes."""
+    outcomes = load_outcomes()
+    if symbol:
+        outcomes = [o for o in outcomes if o["symbol"] == symbol]
+    if not outcomes:
+        return {"total_trades": 0, "wins": 0, "win_rate": 0, "avg_pnl": 0}
+    wins = [o for o in outcomes if o["pnl"] > 0]
+    losses = [o for o in outcomes if o["pnl"] < 0]
+    neutral = [o for o in outcomes if o["pnl"] == 0]
+    return {
+        "total_trades": len(outcomes),
+        "wins": len(wins),
+        "losses": len(losses),
+        "neutral": len(neutral),
+        "win_rate": round((len(wins) / len(outcomes)) * 100, 2),
+        "avg_pnl": round(sum(o["pnl"] for o in outcomes) / len(outcomes), 2),
+        "avg_hold_days": round(sum(o["hold_days"] for o in outcomes) / len(outcomes), 1)
+    }
+
+
+def add_signal_result(symbol, signal, score, signal_strength, price,
+                      stop_loss, risk_reward_ratio, auto_executed=False,
+                      auto_msg=None):
+    """Persist a signal result into the outcomes + signals_log system."""
+    outcomes = load_outcomes()
+    outcomes.append({
+        "symbol": symbol,
+        "signal": signal,
+        "score": score,
+        "signal_strength": signal_strength,
+        "price": price,
+        "stop_loss": stop_loss,
+        "risk_reward_ratio": risk_reward_ratio,
+        "auto_executed": auto_executed,
+        "auto_msg": auto_msg,
+        "date": datetime.now(IST).isoformat()
+    })
+    # Keep last 200 entries
+    if len(outcomes) > 200:
+        outcomes = outcomes[-200:]
+    _save_json(_outcomes_file(), outcomes)
+
+
+def get_best_symbols(min_trades=5):
+    """Return symbols with best win rates (minimum *min_trades* recorded outcomes)."""
+    outcomes = [o for o in load_outcomes() if o.get("pnl") is not None]
+    sym_data = {}
+    for o in outcomes:
+        s = o["symbol"]
+        if s not in sym_data:
+            sym_data[s] = {"wins": 0, "total": 0}
+        sym_data[s]["total"] += 1
+        if o["pnl"] > 0:
+            sym_data[s]["wins"] += 1
+    for s in sym_data:
+        sym_data[s]["win_rate"] = (sym_data[s]["wins"] / sym_data[s]["total"]) * 100
+    ranked = sorted(
+        [s for s, d in sym_data.items() if d["total"] >= min_trades],
+        key=lambda s: sym_data[s]["win_rate"],
+        reverse=True
+    )
+    return ranked
