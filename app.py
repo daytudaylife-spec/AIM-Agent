@@ -1482,14 +1482,24 @@ elif page == "Trade History":
     decisions = engine.get_decision_log()
     trades = engine.get_trade_history()
 
+    # Agent efficiency grade
+    eff = analytics.get("efficiency_score", 0)
+    if eff >= 70:
+        grade_color = "success"
+        grade = "A - Excellent"
+    elif eff >= 50:
+        grade_color = "warning"
+        grade = "B - Good"
+    elif eff >= 30:
+        grade_color = "warning"
+        grade = "C - Average"
+    else:
+        grade_color = "danger"
+        grade = "D - Poor"
+
     if not trades:
         st.markdown('<div class="empty-state"><span class="empty-state-icon">📭</span>No trades yet. Start paper trading to build your journal.</div>', unsafe_allow_html=True)
     else:
-        # Performance Summary Cards
-        st.markdown('<div class="section-header">', unsafe_allow_html=True)
-        st.markdown('<div class="section-title">📈 Performance Summary</div>', unsafe_allow_html=True)
-        st.markdown('</div>', unsafe_allow_html=True)
-
         col1, col2, col3, col4 = st.columns(4)
         with col1:
             render_metric_card("Agent Efficiency", f"{analytics['efficiency_score']}/100", grade_color, grade)
@@ -1497,7 +1507,9 @@ elif page == "Trade History":
             render_metric_card("Total Trades", str(analytics["total_trades"]), "", f"Open positions: {analytics['open_positions']}")
         with col3:
             wr_class = "success" if analytics["win_rate"] >= 50 else "danger"
-            render_metric_card("Win Rate", f"{analytics['win_rate']}%", wr_class, f"{analytics['winning_trades']}W / {analytics['losing_trades']}L")
+            winning_trades = int(analytics["total_trades"] * analytics["win_rate"] / 100)
+            losing_trades = analytics["total_trades"] - winning_trades
+            render_metric_card("Win Rate", f"{analytics['win_rate']}%", wr_class, f"{winning_trades}W / {losing_trades}L")
         with col4:
             pnl_class = "success" if analytics["total_pnl"] >= 0 else "danger"
             render_metric_card("Net P&L", f"₹{analytics['net_profit']:,.2f}", pnl_class, f"Profit Factor: {analytics['profit_factor']:.2f}")
@@ -1597,7 +1609,7 @@ elif page == "Trade History":
                         <div style="margin-bottom: 0.5rem;">
                             <span style="color: var(--text-muted); font-size: 0.875rem;">Type:</span> <b>{d['type']}</b> &nbsp;
                             <span style="color: var(--text-muted); font-size: 0.875rem;">Price:</span> <b>₹{d['price']}</b> &nbsp;
-                            <span style="color: var(--text-muted); font-size: 0.875rem;">Qty:</span> <b>{d['quantity']}</b> &nbsp;
+                            <span style="color: var(--text-muted); font-size: 0.875rem;">Qty:</span> <b>{d.get('quantity', 'N/A')}</b> &nbsp;
                             <span style="color: var(--text-muted); font-size: 0.875rem;">Date:</span> <b>{d.get('date', '')[:10]}</b>
                         </div>
                         <div style="margin-bottom: 0.5rem;">
