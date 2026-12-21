@@ -365,3 +365,166 @@ class PaperTradingEngine:
             row.update(pos)
             writer.writerow({k: row.get(k, "") for k in writer.fieldnames})
         return output.getvalue()
+
+    # ---------------- Analytics & Journaling ----------------
+    def get_sell_trades(self):
+        """Get all completed sell trades with full details."""
+        return [t for t in self.trades if t["type"] == "SELL"]
+
+    def get_buy_trades(self):
+        """Get all buy trades."""
+        return [t for t in self.trades if t["type"] == "BUY"]
+
+    def get_open_positions_detail(self):
+        """Get open positions with current unrealized P&L."""
+        return self.get_open_positions()
+
+    def get_performance_stats(self):
+        """Calculate comprehensive performance statistics."""
+        sell_trades = self.get_sell_trades()
+        if not sell_trades:
+            return {
+                "total_trades": 0,
+                "winning_trades": 0,
+                "losing_trades": 0,
+                "win_rate": 0.0,
+                "total_pnl": 0.0,
+                "gross_profit": 0.0,
+                "gross_loss": 0.0,
+                "net_profit": 0.0,
+                "avg_win": 0.0,
+                "avg_loss": 0.0,
+                "profit_factor": 0.0,
+                "max_win": 0.0,
+                "max_loss": 0.0,
+                "consecutive_wins": 0,
+                "consecutive_losses": 0,
+                "max_consecutive_wins": 0,
+                "max_consecutive_losses": 0,
+                "avg_hold_days": 0.0,
+                "monthly_pnl": {},
+                "symbol_performance": {},
+                "category_performance": {},
+            }
+
+        pnls = [t.get("pnl", 0) for t in sell_trades]
+        winning_trades = [t for t in sell_trades if t.get("pnl", 0) > 0]
+        losing_trades = [t for t in sell_trades if t.get("pnl", 0) < 0]
+        breakeven_trades = [t for t in sell_trades if t.get("pnl", 0) == 0]
+
+        gross_profit = sum(t.get("pnl", 0) for t in winning_trades)
+        gross_loss = abs(sum(t.get("pnl", 0) for t in losing_trades))
+        total_pnl = gross_profit - gross_loss
+
+        win_count = len(winning_trades)
+        loss_count = len(losing_trades)
+        total_count = len(sell_trades)
+        win_rate = (win_count / total_count * 100) if total_count > 0 else 0.0
+
+        avg_win = gross_profit / win_count if win_count > 0 else 0.0
+        avg_loss = gross_loss / loss_count if loss_count > 0 else 0.0
+
+        profit_factor = gross_profit / gross_loss if gross_loss > 0 else float('inf') if gross_profit > 0 else 0.0
+
+        max_win = max([t.get("pnl", 0) for t in winning_trades]) if winning_trades else 0.0
+        max_loss = min([t.get("pnl", 0) for t in losing_trades]) if losing_trades else 0.0
+
+        # Consecutive wins/losses
+        consecutive_wins = 0
+        consecutive_losses = 0
+        max_consecutive_wins = 0
+        max_consecutive_losses = 0
+
+        for t in sell_trades:
+            pnl = t.get("pnl", 0)
+            if pnl > 0:
+                consecutive_wins += 1
+                consecutive_losses = 0
+                max_consecutive_wins = max(max_consecutive_wins, consecutive_wins)
+            elif pnl < 0:
+                consecutive_losses += 1
+                consecutive_wins = 0
+                max_consecutive_losses = max(max_consecutive_losses, consecutive_losses)
+            else:
+                consecutive_wins = 0
+                consecutive_losses = 0
+
+        # Monthly P&L
+        monthly_pnl = {}
+        for t in sell_trades:
+            date_str = t.get("date", "")
+            if date_str:
+                month_key = date_str[:7]  # YYYY-MM
+                monthly_pnl[month_key] = monthly_pnl.get(month_key, 0) + t.get("pnl", 0)
+
+        # Symbol performance
+        symbol_performance = {}
+        for t in sell_trades:
+            sym = t.get("symbol", "Unknown")
+            pnl = t.get("pnl", 0)
+            if sym not in symbol_performance:
+                symbol_performance[sym] = {"trades": 0, "wins": 0, "losses": 0, "total_pnl": 0.0}
+            symbol_performance[sym]["trades"] += 1
+            symbol_performance[sym]["total_pnl"] += pnl
+            if pnl > 0:
+                symbol_performance[sym]["wins"] += 1
+            elif pnl < 0:
+                symbol_performance[sym]["losses"] += 1
+
+        # Calculate win rate for each symbol
+        for sym in symbol_performance:
+            s = symbol_performance[sym]
+            s["win_rate"] = (s["wins"] / s["trades"] * 100) if s["trades"] > 0 else 0.0
+            s["avg_pnl"] = s["total_pnl"] / s["trades"] if s["trades"] > 0 else 0.0
+
+        return {
+            "total_trades": total_count,
+            "winning_trades": win_count,
+            "losing_trades": loss_count,
+            "breakeven_trades": len(breakeven_trades),
+            "win_rate": round(win_rate, 2),
+            "total_pnl": round(total_pnl, 2),
+            "gross_profit": round(gross_profit, 2),
+            "gross_loss": round(gross_loss, 2),
+            "net_profit": round(total_pnl, 2),
+            "avg_win": round(avg_win, 2),
+            "avg_loss": round(avg_loss, 2),
+            "profit_factor": round(profit_factor, 2) if profit_factor != float('inf') else float('inf'),
+            "max_win": round(max_win, 2),
+            "max_loss": round(max_loss, 2),
+            "consecutive_wins": consecutive_wins,
+            "consecutive_losses": consecutive_losses,
+            "max_consecutive_wins": max_consecutive_wins,
+            "max_consecutive_losses": max_consecutive_losses,
+            "avg_hold_days": 0.0,  # Placeholder - would need entry/exit dates
+            "monthly_pnl": monthly_pnl,
+            "symbol_performance": symbol_performance,
+        }
+
+    def get_trade_journal(self):
+        """Get all trades formatted for journaling display."""
+        trades = self.get_trade_history()
+        journal = []
+        for t in trades:
+            journal.append({
+                "date": t.get("date", ""),
+                "type": t.get("type", ""),
+                "symbol": t.get("symbol", ""),
+                "quantity": t.get("quantity", 0),
+                "price": t.get("price", 0),
+                "total": t.get("total", 0),
+                "pnl": t.get("pnl", 0),
+                "reason": t.get("reason", ""),
+                "notes": t.get("notes", ""),
+                "status": t.get("status", ""),
+            })
+        return journal
+
+    def update_trade_notes_by_symbol_date(self, symbol, date, notes):
+        """Update notes for a specific trade by symbol and date."""
+        for t in self.trades:
+            if t.get("symbol") == symbol and t.get("date", "").startswith(date):
+                t["notes"] = notes
+                self.save()
+                return True, "Notes updated"
+        return False, "Trade not found"
