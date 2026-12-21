@@ -2196,6 +2196,55 @@ elif page == "Info":
     9. Configure risk limits in **Settings** (auto-debit ₹100–₹500 per stock, max exposure, daily contribution).
     """)
 
+    st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+
+    st.markdown('<div class="section-header">', unsafe_allow_html=True)
+    st.markdown('<div class="section-title">Agent Workflow — What Happens During Every Scan</div>', unsafe_allow_html=True)
+    st.markdown('</div>', unsafe_allow_html=True)
+    st.markdown("""
+    Every time the agent runs (manually via **RUN MARKET ANALYSIS NOW** or automatically every 15 minutes during NSE market hours), it follows this exact sequence:
+
+    ### Step 1: 🔄 Scan Every 15 Minutes (Market Hours Only)
+    - Runs only Mon–Fri, 09:15–15:30 IST (NSE trading hours).
+    - Scans all symbols in your watchlist: NSE stocks, ETFs, Gold ETFs, Penny/Small Caps, Crypto (BTC-USD, ETH-USD), and US Stocks (AAPL, TSLA, NVDA).
+    - Fetches OHLCV data and calculates RSI, EMA, MACD, ATR, volume, support/resistance for each asset.
+
+    ### Step 2: 🌍 Refresh Geopolitics Sentiment
+    - Pulls free RSS news headlines from financial sources.
+    - Combines them with your **manual Bullish / Bearish / Neutral** view (set on the Geopolitics page).
+    - Produces a sentiment score from -10 to +10 that boosts or dampens technical signals for that scan cycle.
+
+    ### Step 3: 🛡️ Auto-Sell Stop-Losses (Downside Protection)
+    - Checks all open positions in your portfolio.
+    - Automatically sells any position where current price ≤ stop-loss OR trailing stop.
+    - Returns the funds to your **Cash Wallet**.
+    - Sends a Telegram alert for every auto-sell.
+
+    ### Step 4: 🚦 Check Daily Circuit Breakers
+    - Calculates today's realized P&L from completed sell trades.
+    - **Daily Loss Limit**: If today's realized P&L drops to or below -₹X (your set limit), auto-trading pauses for the rest of the day.
+    - **Daily Profit Target**: If today's realized P&L reaches or exceeds ₹X (your target), auto-trading pauses for the rest of the day (locks in gains).
+    - These prevent over-trading in choppy markets.
+
+    ### Step 5: 📈 Auto-Buy on Qualified Signals (Paper Trading Only)
+    - For every asset classified as **BUY CANDIDATE**:
+      - Checks Risk:Reward ratio ≥ 2:1 (potential gain must be at least 2× the risk).
+      - Checks available Cash Wallet balance.
+      - Auto debits up to ₹500 per stock from Cash Wallet.
+      - Creates a position with entry price, stop-loss, and a trailing stop initialized at the stop-loss level.
+    - If Auto Trade is OFF, signals are still displayed but **no trades are executed** — you can manually paper buy from the Dashboard.
+
+    ### Step 6: 📱 Send Telegram Alerts
+    - Sends a complete scan summary to all your approved Telegram recipients.
+    - Includes: market status, wallet balances (Cash / Invested / Gains), geopolitics sentiment, all BUY CANDIDATE signals, and any auto-sell stop-loss executions.
+    - Instant alerts are also sent for auto-buys and stop-loss exits as they happen.
+
+    ### ⚠️ Paper Trading Mode — Virtual Money Only
+    - **No real money**, **no real brokerage**, **no real trades**.
+    - Every debit and credit is virtual (₹500 daily credit, ₹500 max per stock auto-debit).
+    - Use this to test and validate your signal logic before considering any real capital.
+    """)
+
 # ============================================================================
 # FOOTER
 # ============================================================================

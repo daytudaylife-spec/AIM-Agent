@@ -334,6 +334,26 @@ In the Dashboard, click **▶ START AUTO SCANNING**.
 
 ---
 
+## 🔄 Agent Workflow — What Happens During Every Scan
+
+Every time the agent runs (manually via **RUN MARKET ANALYSIS NOW** or automatically every 15 minutes during NSE market hours), it follows this exact sequence:
+
+| Step | What Happens |
+|------|-------------|
+| **1. Scan Every 15 Minutes** | Runs only Mon–Fri, 09:15–15:30 IST (NSE hours). Scans all watchlist symbols (NSE stocks, ETFs, Gold ETFs, Penny/Small Caps, Crypto, US Stocks) and calculates RSI, EMA, MACD, ATR, volume, support/resistance for each. |
+| **2. Refresh Geopolitics Sentiment** | Pulls free RSS news headlines and combines with your manual Bullish/Bearish/Neutral view. Produces a sentiment score (-10 to +10) that boosts or dampens technical signals for that scan cycle. |
+| **3. Auto-Sell Stop-Losses** | Checks all open positions. Automatically sells any position where current price ≤ stop-loss OR trailing stop. Funds return to Cash Wallet. Sends Telegram alert. |
+| **4. Check Daily Circuit Breakers** | Calculates today's realized P&L. If daily loss limit is hit → auto-trading pauses for the day. If daily profit target is hit → auto-trading pauses for the day (locks in gains). |
+| **5. Auto-Buy on Qualified Signals** | For each BUY CANDIDATE signal: checks R:R ≥ 2:1, checks available Cash Wallet, auto-debits up to ₹500 per stock, creates a position with trailing stop initialized at entry stop-loss. |
+| **6. Send Telegram Alerts** | Sends complete scan summary to all approved recipients: market status, wallet balances, geopolitics sentiment, all BUY CANDIDATE signals, and any auto-sell stop-loss executions. |
+
+### ⚠️ Paper Trading Mode — Virtual Money Only
+- **No real money**, **no real brokerage**, **no real trades**.
+- Every debit and credit is virtual (₹1000 daily credit, ₹500 max per stock auto-debit).
+- Use this to test and validate your signal logic before considering any real capital.
+
+---
+
 ## ⚠️ Disclaimer
 
 This software is for **educational and research purposes only**. It does not provide financial advice, does not execute real trades, and does not guarantee profits. The Indian stock market involves risk, especially penny stocks and crypto. Geopolitics sentiment is based on free RSS headlines and manual input — it is not a reliable predictor of market movements. Consult a SEBI-registered financial advisor before investing real money.
