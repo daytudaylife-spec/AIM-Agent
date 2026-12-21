@@ -196,6 +196,17 @@ BACKTEST_FILE = DATA_DIR / "backtest.json"
 ADAPTIVE_BEST_PARAMS_FILE = DATA_DIR / "adaptive_best_params.json"
 ADAPTIVE_TUNE_LOG_FILE = DATA_DIR / "adaptive_tune_log.json"
 
+# Parameter grid for adaptive auto-tune sweep (combinations tested during auto-tune)
+ADAPTIVE_PARAM_GRID = {
+    "rsi_oversold": [25, 30, 35],
+    "rsi_overbought": [65, 70, 75],
+    "volume_ratio": [1.1, 1.2, 1.3],
+    "atr_multiplier": [1.5, 2.0, 2.5],
+    "buy_threshold": [2, 3],          # score >= N => BUY CANDIDATE
+    "geo_weight": [0, 1],             # 0 = ignore geopolitics, 1 = apply ±1 modifier
+    "rr_gate": [1.5, 2.0],            # min R:R to auto-buy
+}
+
 # ---------------------------------------------------------------------------
 # 🛠 Helper: load_settings – env‑var first, then JSON, then hard‑coded default.
 # ---------------------------------------------------------------------------
