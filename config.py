@@ -4,6 +4,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
+import streamlit as st
+
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -14,6 +16,17 @@ MARKET_CACHE_DIR = DATA_DIR / "market_cache"
 MARKET_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 IST = ZoneInfo("Asia/Kolkata")
+
+
+def _get_secret(key, default=""):
+    """Read secret from Streamlit Cloud secrets first, then fall back to .env."""
+    try:
+        val = st.secrets.get(key, None)
+        if val:
+            return val
+    except Exception:
+        pass
+    return os.getenv(key, default)
 
 # ---------------------------------------------------------------------------
 # 📋 Default watchlist – used when no watchlist file exists yet.
@@ -41,7 +54,7 @@ DEFAULT_WATCHLIST = [
 # ---------------------------------------------------------------------------
 # 🔐 Sensitive / integration secrets – must come from .env / environment.
 # ---------------------------------------------------------------------------
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_BOT_TOKEN = _get_secret("TELEGRAM_BOT_TOKEN", "").strip()
 
 # ---------------------------------------------------------------------------
 # ⚙️ Configuration – environment-variable overridable.
