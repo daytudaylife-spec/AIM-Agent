@@ -127,12 +127,12 @@ def analyze_asset(symbol, df, geopolitics_score=0, params=None):
     # Signal Classification (configurable buy_threshold)
     if score >= buy_threshold:
         signal = "BUY CANDIDATE"
-    elif score == 2:
-        signal = "WATCH"
-    elif score == 1:
-        signal = "WAIT"
     elif score <= -2:
         signal = "EXIT REVIEW"
+    elif score == 2 and buy_threshold > 2:
+        signal = "WATCH"
+    elif score == 1 and buy_threshold > 1:
+        signal = "WAIT"
     else:
         signal = "WAIT"
 

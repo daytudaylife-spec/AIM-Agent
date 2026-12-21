@@ -6,7 +6,7 @@ from core.market_data import fetch_daily_history
 from core.signal_engine import analyze_asset
 from core.geopolitics import refresh_geopolitics
 
-def run_backtest(symbol, period="6mo", initial_capital=10000, geo_score=0):
+def run_backtest(symbol, period="6mo", initial_capital=10000, geo_score=0, params=None):
     """
     Simple historical backtest using deterministic signals.
     Buys when BUY CANDIDATE, sells when EXIT REVIEW or stop loss hit.
@@ -28,7 +28,7 @@ def run_backtest(symbol, period="6mo", initial_capital=10000, geo_score=0):
 
     for i in range(50, len(df)):
         slice_df = df.iloc[:i+1]
-        analysis = analyze_asset(symbol, slice_df, geopolitics_score=geo_score)
+        analysis = analyze_asset(symbol, slice_df, geopolitics_score=geo_score, params=params)
         price = float(close.iloc[i])
 
         # Update equity curve

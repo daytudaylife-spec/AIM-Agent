@@ -6,23 +6,42 @@ A self-sufficient, local-first Indian market intelligence and paper-trading agen
 
 ---
 
-## 🚀 New Vision (Implemented Today)
+## 🚀 Features Implemented
 
+### Core Trading
 1. **Auto ₹1000 Daily Credit** → Every day, ₹1000 is automatically credited to your **Cash Wallet** (paper/virtual money).
 2. **Auto up to ₹500 Debit per Stock** → When the bot finds a BUY CANDIDATE, it automatically debits up to ₹500 from Cash Wallet and creates a position in the **Invested Wallet**.
 3. **3-Wallet System**:
    - **Cash Wallet**: Available cash for new investments
    - **Invested Wallet**: Principal locked in open positions
-   - **Gains Wallet**: Realized + Unrealized profit/loss
-4. **Geopolitics Sentiment** → Refreshes free RSS news headlines before every market scan. Combines with your manual view (Bullish/Bearish/Neutral) to boost or dampen technical signals.
-5. **Historical Backtesting** → Test your signal logic on old performance data (6 months of daily data) before trusting it.
-6. **Paper Trading Only** → No real brokerage, no real money. Evaluate your logic first.
-7. **Volume Confirmation** → Only BUY CANDIDATE if volume > 1.2× 20-day average. Prevents breakouts without participation. Score +1 when confirmed.
-8. **Signal Strength Score (0‑100)** → Normalized conviction from raw -5→+5 score. Shows how strong the signal is, not just what it is.
-9. **Risk:Reward ≥ 2:1 Filter** → Before any auto‑buy (scan or manual quick‑buy), require potential gain ≥ 2× risk. Protects capital from low‑quality setups.
-10. **Trailing Stop‑Loss** → Each position stores a trailing stop initialized to the entry stop‑loss. Carried forward in price updates; only moves up if price rises, never down.
-11. **Outcome‑Ready Logging** → All signal details (signal_strength, risk_reward_ratio, volume_confirmed) captured in `signals_log.json` for post‑scan analysis and future learning loops.
-12. **Adaptive Auto-Tune** → Optional learning layer that re-runs parameter sweeps on historical backtest results and auto-applies the best-performing signal thresholds (RSI bands, volume ratio, ATR multiplier, buy threshold, R:R gate) when enabled in Settings.
+   - **Gains Wallet**: Realized + Unrealized profit/loss (realized gains preserved across price updates)
+4. **Trade Journaling** → Add notes to every BUY/SELL trade to document your thesis. Edit notes anytime from Trade History.
+5. **Trailing Stop Automation** → Trailing stop auto-adjusts upward as price rises (never moves down). Uses ATR-based calculation or 5% fallback.
+6. **Auto Sell Stop-Losses** → Automatically sells positions when price ≤ stop-loss OR trailing stop. Downside protection without manual intervention.
+
+### Market Coverage
+7. **NSE Stocks, ETFs, Gold ETFs, Penny Stocks** → Full Indian market coverage
+8. **Crypto** → BTC-USD, ETH-USD support
+9. **US Stocks** → AAPL, TSLA, NVDA support
+10. **Sector Heatmap** → Visual buy signal % by category (Stocks, ETF, Gold, Penny, Crypto, US Stocks)
+
+### Signal Engine
+11. **Geopolitics Sentiment** → Refreshes free RSS news headlines before every market scan. Combines with manual Bullish/Bearish/Neutral view.
+12. **Volume Confirmation** → Only BUY CANDIDATE if volume > 1.2× 20-day average.
+13. **Signal Strength Score (0‑100)** → Normalized conviction from raw score.
+14. **Risk:Reward ≥ 2:1 Filter** → Auto-buy only if potential gain ≥ 2× risk.
+
+### Analytics & Testing
+15. **Performance Analytics** → Win rate, avg P&L, total P&L by symbol with win-rate bar chart.
+16. **Historical Backtesting** → Test on 6 months of daily data with equity curve.
+17. **Multi-Strategy Backtest Comparison** → Compare Default, Conservative, and Aggressive parameter sets side-by-side with equity curves.
+18. **CSV Export** → Download trades and positions as CSV for external analysis (Excel, etc.).
+
+### Safety & Automation
+19. **Daily Circuit Breakers** → Pause auto-trade when daily loss limit or profit target is hit.
+20. **Backtest Validation Gate** → Auto Trade cannot be enabled until a backtest is run.
+21. **Adaptive Auto-Tune** → Re-runs parameter sweeps and applies best-performing thresholds.
+22. **Telegram Alerts** → Scan results, auto-buys, stop-loss sells, trailing stop updates sent to approved recipients.
 
 ---
 
@@ -41,11 +60,11 @@ AIM-Agent/
 │   ├── indicators.py      # RSI, EMA, MACD, ATR, support/resistance
 │   ├── signal_engine.py   # Signal classification + geopolitics modifier
 │   ├── risk_manager.py    # Position sizing & exposure limits
-│   ├── paper_trading.py   # 3-wallet engine (JSON storage)
+│   ├── paper_trading.py   # 3-wallet engine + journaling + CSV export + trailing stops
 │   ├── geopolitics.py     # RSS news sentiment + manual override
 │   ├── notifications.py   # Telegram Bot API + recipients
 │   ├── scheduler.py       # Hourly background scanner + geo refresh
-│   ├── optimizer.py       # Adaptive learning: param grid, auto-tune, outcome tracking
+│   ├── optimizer.py       # Adaptive learning: param grid, auto-tune
 │   └── backtest.py        # Historical backtest engine
 └── data/                  # Auto-created. All JSON files live here:
     ├── watchlist.json
@@ -137,6 +156,10 @@ All runtime configuration can be set through environment variables (create a `.e
 | `AIM_GEOPOLITICS_SENTIMENT` | Default geopolitics sentiment | `Neutral` |
 | `AIM_GEOPOLITICS_REFRESH_MINUTES` | Geopolitics refresh interval (minutes) | `15` |
 | `AIM_AUTO_TRADE_ENABLED` | Enable auto trading (true/false) | `false` |
+| `AIM_AUTO_SELL_STOP_LOSS` | Auto sell stop‑losses (true/false) | `true` |
+| `AIM_DAILY_LOSS_LIMIT` | Daily loss limit in ₹ (pause auto‑trade if hit) | `500.0` |
+| `AIM_DAILY_PROFIT_TARGET` | Daily profit target in ₹ (pause auto‑trade if hit) | `1000.0` |
+| `AIM_REQUIRE_BACKTEST_VALIDATION` | Require backtest before enabling auto‑trade (true/false) | `true` |
 | `AIM_ADAPTIVE_ENABLE` | Enable adaptive auto‑tune (true/false) | `false` |
 | `AIM_ADAPTIVE_RETRAIN_DAYS` | Adaptive retrain interval (days) | `30` |
 
@@ -155,16 +178,17 @@ This opens `http://localhost:8501` in your browser.
 ### Pages in the Dashboard
 | Page | Purpose |
 |------|---------|
-| **Dashboard** | Overview, 3 wallets, geopolitics, latest signals, Run Analysis button, Start/Stop Auto Scan |
+| **Dashboard** | Overview, 3 wallets, geopolitics, sector heatmap, latest signals, Run Analysis button, Start/Stop Auto Scan |
 | **Wallet** | 3-wallet balances, daily ₹1000 credit, auto trade toggle |
 | **Run Analysis** | Detailed scan results for every asset in watchlist |
-| **Portfolio** | Open positions, current values, stop-loss exit alerts |
-| **Trade History** | All simulated buy/sell trades with P&L |
-| **Watchlist** | Add/remove NSE stocks, ETFs, gold, penny stocks |
+| **Portfolio** | Open positions, current values, stop-loss/trailing stop exit alerts, equity curve |
+| **Trade History** | All simulated buy/sell trades with P&L, trade journaling notes, CSV export |
+| **Watchlist** | Add/remove NSE stocks, ETFs, gold, penny stocks, crypto, US stocks |
 | **Geopolitics** | Refresh RSS sentiment, set manual Bullish/Bearish/Neutral |
-| **Backtest** | Test strategy on 6 months of historical data |
+| **Analytics** | Performance by symbol, win rate, avg P&L, win-rate bar chart |
+| **Backtest** | Test strategy on 6 months of historical data, multi-strategy comparison |
 | **Telegram Recipients** | Manage who receives alerts |
-| **Settings** | Risk parameters, Telegram token, auto debit amount |
+| **Settings** | Risk parameters, Telegram token, auto debit, auto sell stop-loss, daily limits, backtest validation gate |
 
 ---
 
@@ -174,24 +198,31 @@ Click **START AUTO SCANNING** on the Dashboard.
 The agent runs in a background thread and:
 
 1. **Refreshes geopolitics** every 15 minutes (and before every scan).
-2. **Scans markets** every hour during NSE market hours (09:15–15:30 IST, Mon–Fri).
-3. **Auto-buys** up to ₹500 worth of any BUY CANDIDATE if auto trade is enabled.
-4. **Sends Telegram alerts** to your approved recipients.
+2. **Auto-updates trailing stops** — moves stop-loss up as price rises (never down).
+3. **Auto-sells stop‑losses** — sells any open position whose current price ≤ stop‑loss or trailing stop.
+4. **Checks daily circuit breakers** — pauses auto‑trading if daily loss limit or profit target is hit.
+5. **Scans markets** every hour during NSE market hours (09:15–15:30 IST, Mon–Fri).
+6. **Auto-buys** up to ₹500 worth of any BUY CANDIDATE if auto trade is enabled (requires backtest validation first).
+7. **Sends Telegram alerts** to your approved recipients.
 
 > ⚠️ **Important:** The Streamlit terminal/window must stay open for auto-scanning to work. If you close it, the background thread stops. For 24/7 cloud deployment later, run `app.py` on a VPS/Cloud server.
 
-## 📡 Full Market Scan (All Segments)
+---
 
-The agent can scan **all market segments** rather than just the watchlist. Go to **Dashboard** and click **"Scan All Segments (Top 15 Each)"** to analyze the top 15 stocks from each segment:
+## 📊 Market Coverage
 
-| Segment | Symbols |
+The default watchlist includes:
+
+| Segment | Example Symbols |
 |---|---|
-| **Stocks** | Top 15 large/mid-cap NSE stocks (RELIANCE.NS, TCS.NS, HDFCBANK.NS, etc.) |
-| **ETF** | Top 5 NSE ETFs (NIFTYBEES.NS, BANKBEES.NS, JUNIORBEES.NS, etc.) |
-| **Gold** | Top 5 Gold ETFs (GOLDBEES.NS, HDFCGOLD.NS, ICICIGOLD.NS, etc.) |
-| **Penny Stocks** | Top 15 penny/small-cap NSE stocks (SUZLON.NS, IDEA.NS, RVNL.NS, etc.) |
+| **Stocks (NSE)** | RELIANCE.NS, TCS.NS, HDFCBANK.NS, INFY.NS, ICICIBANK.NS |
+| **ETF (NSE)** | NIFTYBEES.NS, BANKBEES.NS, JUNIORBEES.NS |
+| **Gold ETF (NSE)** | GOLDBEES.NS, HDFCGOLD.NS, ICICIGOLD.NS |
+| **Penny/Small Cap (NSE)** | SUZLON.NS, IDEA.NS, RVNL.NS, YESBANK.NS, GMRINFRA.NS |
+| **Cryptocurrency** | BTC-USD, ETH-USD |
+| **US Stocks** | AAPL, TSLA, NVDA |
 
-The scan runs technical analysis (RSI, EMA, MACD, ATR, volume + geopolitics modifier) on each symbol and flags BUY CANDIDATE signals with R:R ≥ 2:1. Results appear in the **Latest Market Signals** table on Dashboard, grouped by segment.
+Add any yfinance-compatible symbol via the **Watchlist** page.
 
 ---
 
@@ -206,9 +237,7 @@ The agent can auto-tune its signal thresholds from historical backtest results. 
 - **Geopolitics weight** (±1 score adjust or ignore)
 - **R:R gate** (minimum risk‑reward ratio for auto‑buy)
 
-The best‑performing combo (by expectancy score) is saved to `data/adaptive_best_params.json` and applied to live scans. A minimum trade count is required before a combo is trusted, and the previous best params are retained if no new combo improves expectancy. Tuned params do **not** guarantee future results — always paper‑trade first.
-
-For details on how to enable and configure this, see the **Settings** page in the app.
+The best‑performing combo (by expectancy score) is saved to `data/adaptive_best_params.json` and applied to live scans.
 
 ---
 
@@ -216,38 +245,57 @@ For details on how to enable and configure this, see the **Settings** page in th
 
 1. **Cash Wallet**: Starts at ₹0. Every day, +₹1000 is credited automatically.
 2. **Invested Wallet**: When the bot buys a stock (₹500 auto debit), money moves from Cash → Invested.
-3. **Gains Wallet**: Shows your profit/loss. When a stock rises, gains increase. When you sell at profit, realized gain moves here.
+3. **Gains Wallet**: Shows your profit/loss. Realized gains are preserved across price updates; unrealized gains/losses from open positions are added.
 
 **Example:**
 - Day 1: Cash Wallet = ₹1000
-- Bot finds RELIANCE BUY CANDIDATE at ₹2500 → Auto debit ₹500 → Buy 0 shares? Actually ₹500/₹2500 = 0 shares (too expensive). Bot waits for affordable stock.
-- Bot finds IDEA at ₹15 → Buy 33 shares = ₹495 → Cash: ₹505, Invested: ₹495
+- Bot finds IDEA at ₹15 → Auto debit ₹500 → Buy 33 shares = ₹495 → Cash: ₹505, Invested: ₹495
 - IDEA rises to ₹18 → Gains Wallet shows ₹99 profit (₹594 current - ₹495 invested)
+- Trailing stop auto-adjusts upward as price rises
 
 ---
 
 ## 📊 Backtesting
 
-Before using the bot live, go to **Backtest** page, select a symbol, and run historical simulation. This shows:
-- Total return %
-- Win rate %
-- Max drawdown %
-- Equity curve chart
-- Trade history
+### Single Symbol Backtest
+Go to **Backtest** page, select a symbol, and run historical simulation. Shows total return %, win rate %, max drawdown %, equity curve, and trade history.
 
-Use this to evaluate whether your signal logic actually works on old data.
+### Multi-Strategy Comparison
+Compare **Default**, **Conservative**, and **Aggressive** parameter sets side-by-side:
+- **Conservative**: Higher RSI thresholds, higher ATR multiplier, higher buy threshold (fewer but higher-quality trades)
+- **Aggressive**: Lower RSI thresholds, lower ATR multiplier, lower buy threshold (more frequent trades)
+- View equity curves for all strategies simultaneously to pick the best performer.
 
 ---
 
-## 🪙 Adding Penny Stocks
+## 🪙 Adding Symbols
 
-Penny stocks are already included in the default watchlist (e.g., SUZLON.NS, IDEA.NS, RVNL.NS, YESBANK.NS, GMRINFRA.NS).  
-To add more:
+To add symbols to your watchlist:
 1. Go to **Watchlist** page in the app.
-2. Enter the NSE symbol (must end with `.NS`), name, and select "Penny/Small Cap".
+2. Enter any yfinance-compatible symbol (e.g., `RELIANCE.NS`, `BTC-USD`, `AAPL`), name, and category.
 3. Click **Add**.
 
-> ⚠️ Penny stocks are extremely volatile and speculative. Use paper trading only until you are confident.
+> ⚠️ Penny stocks and crypto are extremely volatile. Use paper trading only until you are confident.
+
+---
+
+## 📈 Trade Journaling
+
+Every BUY and SELL trade can have notes attached:
+- When paper buying from the Dashboard, enter notes in the text field
+- When selling from Portfolio, enter notes
+- Edit notes anytime from **Trade History** page
+- Use notes to document: "Bullish breakout", "Target reached", "Stop loss hit", etc.
+
+---
+
+## 📥 CSV Export
+
+From **Trade History** page:
+- **Download Trades CSV** — All BUY/SELL trades with notes, prices, P&L
+- **Download Positions CSV** — All open positions with current values
+
+Use these files in Excel, Google Sheets, or any analysis tool.
 
 ---
 
@@ -255,10 +303,40 @@ To add more:
 
 The architecture is modular. You can easily add:
 - **New indicators:** Edit `core/indicators.py`
-- **New markets:** Add symbols to watchlist (e.g., `.BO` for BSE)
+- **New markets:** Add symbols to `SEGMENT_SYMBOLS` in `config.py`
 - **New signal logic:** Edit `core/signal_engine.py`
 - **Real brokerage:** Replace `core/paper_trading.py` with a real broker API (after SEBI compliance)
 - **AI/LLM layer:** Add optional natural language explanations later (no paid API required for core function)
+
+---
+
+## 🚀 Auto Trading Setup & Workflow
+
+### 1. Start the Dashboard
+```powershell
+streamlit run app.py
+```
+
+### 2. Validate with Backtest
+Go to **Backtest** page and run at least one backtest (required before enabling Auto Trade).
+
+### 3. Enable Auto Trade
+Go to **Settings** → Enable **Auto Trade** (up to ₹500 per stock).
+
+### 4. Start Auto-Scanning
+In the Dashboard, click **▶ START AUTO SCANNING**.
+
+### 5. Monitor & Journal
+- Check **Dashboard** for signals and wallet balances
+- Check **Portfolio** for trailing stop status
+- Add notes to trades in **Trade History**
+- Review performance in **Analytics**
+
+---
+
+## ⚠️ Disclaimer
+
+This software is for **educational and research purposes only**. It does not provide financial advice, does not execute real trades, and does not guarantee profits. The Indian stock market involves risk, especially penny stocks and crypto. Geopolitics sentiment is based on free RSS headlines and manual input — it is not a reliable predictor of market movements. Consult a SEBI-registered financial advisor before investing real money.
 
 ---
 
@@ -270,11 +348,5 @@ The architecture is modular. You can easily add:
 - ✅ All data stays in `data/` folder on your computer
 - ✅ Telegram Bot Token stored in local `.env` file
 - ✅ No real brokerage credentials — paper trading only
-
----
-
-## ⚠️ Disclaimer
-
-This software is for **educational and research purposes only**. It does not provide financial advice, does not execute real trades, and does not guarantee profits. The Indian stock market involves risk, especially penny stocks. Geopolitics sentiment is based on free RSS headlines and manual input — it is not a reliable predictor of market movements. Consult a SEBI-registered financial advisor before investing real money.
 
 ---

@@ -1,4 +1,6 @@
 import json
+import csv
+import io
 from pathlib import Path
 from datetime import datetime
 from config import (
@@ -32,6 +34,7 @@ class PaperTradingEngine:
             "cash": 0.0,
             "invested": 0.0,
             "gains": 0.0,
+            "realized_gains": 0.0,
             "total_deposited": 0.0,
             "daily_contribution": DAILY_CONTRIBUTION_DEFAULT,
             "auto_debit_per_stock": AUTO_DEBIT_PER_STOCK,
@@ -73,6 +76,109 @@ class PaperTradingEngine:
             "total_portfolio": round(cash + invested + gains, 2)
         }
 
+    # ---------------- Daily P&L Tracking ----------------
+    def get_daily_realized_pnl(self):
+        """Sum of realized P&L from SELL trades today."""
+        today = datetime.now().strftime("%Y-%m-%d")
+        daily_pnl = 0.0
+        for t in self.trades:
+            if t["type"] == "SELL" and t.get("date", "").startswith(today):
+                daily_pnl += t.get("pnl", 0)
+        return round(daily_pnl, 2)
+
+    def check_daily_limits(self, daily_loss_limit, daily_profit_target):
+        """
+        Check if daily loss limit or profit target has been hit.
+        Returns: (allowed_to_trade, message)
+        """
+        daily_pnl = self.get_daily_realized_pnl()
+        if daily_loss_limit > 0 and daily_pnl <= -daily_loss_limit:
+            return False, f"Daily loss limit reached (₹{daily_pnl:.2f} ≤ -₹{daily_loss_limit:.2f})"
+        if daily_profit_target > 0 and daily_pnl >= daily_profit_target:
+            return False, f"Daily profit target reached (₹{daily_pnl:.2f} ≥ ₹{daily_profit_target:.2f})"
+        return True, f"Daily P&L: ₹{daily_pnl:.2f}"
+
+    # ---------------- Auto Sell Stop-Losses ----------------
+    def auto_sell_stop_losses(self, current_prices):
+        """
+        Auto-sell all open positions whose current price <= stop-loss OR trailing stop.
+        Returns list of result dicts.
+        """
+        results = []
+        positions = self.get_open_positions()
+        # Collect symbols to sell first to avoid mutating dict during iteration
+        symbols_to_sell = []
+        for symbol, pos in positions.items():
+            price = current_prices.get(symbol)
+            sl = pos.get("stop_loss")
+            trailing_stop = pos.get("trailing_stop")
+            exit_price = max(sl, trailing_stop) if (sl and trailing_stop) else (sl or trailing_stop)
+            if price is None or exit_price is None:
+                continue
+            if price <= exit_price:
+                symbols_to_sell.append((symbol, price, exit_price, "trailing_stop" if trailing_stop and price <= trailing_stop else "stop_loss"))
+
+        for symbol, price, exit_price, exit_type in symbols_to_sell:
+            ok, msg = self.sell_position(symbol, price=price, reason=f"Auto {exit_type.replace('_', ' ').title()} Hit")
+            results.append({
+                "symbol": symbol,
+                "price": price,
+                "exit_price": exit_price,
+                "exit_type": exit_type,
+                "success": ok,
+                "msg": msg
+            })
+        return results
+
+    # ---------------- Trailing Stop Automation ----------------
+    def update_trailing_stops(self, current_prices, atr_multiplier=2.0):
+        """
+        Auto-update trailing stops as price rises (never move down).
+        Uses ATR-based trailing: new_stop = current_price - (ATR * multiplier).
+        Returns list of updated positions.
+        """
+        from core.indicators import calculate_atr
+        import pandas as pd
+
+        updated = []
+        positions = self.get_open_positions()
+        for symbol, pos in positions.items():
+            current_price = current_prices.get(symbol)
+            if current_price is None:
+                continue
+
+            # Fetch recent data to calculate ATR for dynamic trailing
+            new_stop = None
+            try:
+                from core.market_data import fetch_ohlcv
+                df = fetch_ohlcv(symbol, period="1mo", interval="1h")
+                if df is not None and not df.empty and len(df) >= 20:
+                    atr_series = calculate_atr(df['High'], df['Low'], df['Close'], 14)
+                    atr_val = float(atr_series.iloc[-1]) if pd.notna(atr_series.iloc[-1]) else None
+                    if atr_val and atr_val > 0:
+                        new_stop = round(current_price - (atr_val * atr_multiplier), 2)
+            except Exception:
+                pass
+
+            # Fallback: simple percentage trailing (5% below current price)
+            if new_stop is None:
+                new_stop = round(current_price * 0.95, 2)
+
+            current_trailing = pos.get("trailing_stop")
+            # Only move trailing stop UP, never down
+            if current_trailing is None or new_stop > current_trailing:
+                pos["trailing_stop"] = new_stop
+                updated.append({
+                    "symbol": symbol,
+                    "old_stop": current_trailing,
+                    "new_stop": new_stop,
+                    "current_price": current_price
+                })
+
+        if updated:
+            self.save()
+        return updated
+
     # ---------------- Positions ----------------
     def get_position(self, symbol):
         return self.portfolio.get("positions", {}).get(symbol)
@@ -93,7 +199,7 @@ class PaperTradingEngine:
             return False, qty, cost
         return True, qty, cost
 
-    def auto_buy(self, symbol, price, stop_loss, reason="Auto Buy - Geopolitics + Technical"):
+    def auto_buy(self, symbol, price, stop_loss, reason="Auto Buy - Geopolitics + Technical", notes=""):
         """
         Auto debit ₹500 (configurable) from Cash Wallet and create position.
         Moves amount from Cash -> Invested wallet.
@@ -125,10 +231,11 @@ class PaperTradingEngine:
             "invested_amount": cost,
             "entry_date": str(datetime.now()),
             "reason": reason,
+            "notes": notes,
             "status": "OPEN"
         }
 
-        self.trades.append({
+        trade_entry = {
             "type": "BUY",
             "symbol": symbol,
             "quantity": qty,
@@ -137,8 +244,10 @@ class PaperTradingEngine:
             "txn_cost": txn_cost,
             "date": str(datetime.now()),
             "reason": reason,
+            "notes": notes,
             "status": "OPEN"
-        })
+        }
+        self.trades.append(trade_entry)
         self.save()
         return True, f"Auto Buy {qty}×{symbol} @ ₹{price} | Debited ₹{cost} from Cash Wallet"
 
@@ -160,11 +269,12 @@ class PaperTradingEngine:
             total_invested += invested
             total_current += current_val
         self.portfolio["invested"] = round(total_invested, 2)
-        # Gains wallet = unrealized gains on open positions
-        self.portfolio["gains"] = round(total_current - total_invested, 2)
+        # Gains wallet = realized gains (preserved) + current unrealized on open positions
+        unrealized = round(total_current - total_invested, 2)
+        self.portfolio["gains"] = round(self.portfolio.get("realized_gains", 0) + unrealized, 2)
         self.save()
 
-    def sell_position(self, symbol, price=None, reason="Manual Exit"):
+    def sell_position(self, symbol, price=None, reason="Manual Exit", notes=""):
         """Sell a position: Invested -> Cash, calculate realized gain/loss."""
         positions = self.portfolio.get("positions", {})
         if symbol not in positions:
@@ -184,8 +294,8 @@ class PaperTradingEngine:
         # Move from Invested to Cash
         self.portfolio["invested"] = round(self.portfolio.get("invested", 0) - invested, 2)
         self.portfolio["cash"] = round(self.portfolio.get("cash", 0) + net_proceeds, 2)
-        # Realized gain goes to Gains wallet
-        self.portfolio["gains"] = round(self.portfolio.get("gains", 0) + realized_pnl, 2)
+        # Realized gain goes to Realized Gains wallet (preserved across price updates)
+        self.portfolio["realized_gains"] = round(self.portfolio.get("realized_gains", 0) + realized_pnl, 2)
 
         del positions[symbol]
 
@@ -199,10 +309,19 @@ class PaperTradingEngine:
             "pnl": realized_pnl,
             "date": str(datetime.now()),
             "reason": reason,
+            "notes": notes,
             "status": "CLOSED"
         })
         self.save()
         return True, f"Sell {symbol} @ ₹{price} | Realized P&L: ₹{realized_pnl}"
+
+    def update_trade_notes(self, trade_index, notes):
+        """Add/update notes on a specific trade by index."""
+        if 0 <= trade_index < len(self.trades):
+            self.trades[trade_index]["notes"] = notes
+            self.save()
+            return True, "Notes updated"
+        return False, "Trade not found"
 
     def get_trade_history(self):
         return self.trades
@@ -213,3 +332,36 @@ class PaperTradingEngine:
     def set_auto_trade(self, enabled):
         self.portfolio["auto_trade_enabled"] = bool(enabled)
         self.save()
+
+    # ---------------- Export to CSV ----------------
+    def export_trades_csv(self):
+        """Export trade history to CSV string."""
+        if not self.trades:
+            return "type,symbol,quantity,price,total,txn_cost,pnl,date,reason,notes,status\n"
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=[
+            "type", "symbol", "quantity", "price", "total", "txn_cost",
+            "pnl", "date", "reason", "notes", "status"
+        ])
+        writer.writeheader()
+        for t in self.trades:
+            writer.writerow({k: t.get(k, "") for k in writer.fieldnames})
+        return output.getvalue()
+
+    def export_positions_csv(self):
+        """Export open positions to CSV string."""
+        positions = self.get_open_positions()
+        if not positions:
+            return "symbol,quantity,entry_price,current_price,stop_loss,trailing_stop,invested_amount,current_value,unrealized_pnl,entry_date,reason,status\n"
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=[
+            "symbol", "quantity", "entry_price", "current_price", "stop_loss",
+            "trailing_stop", "invested_amount", "current_value", "unrealized_pnl",
+            "entry_date", "reason", "status"
+        ])
+        writer.writeheader()
+        for symbol, pos in positions.items():
+            row = {"symbol": symbol}
+            row.update(pos)
+            writer.writerow({k: row.get(k, "") for k in writer.fieldnames})
+        return output.getvalue()

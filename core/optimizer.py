@@ -33,7 +33,7 @@ def evaluate_params(symbol, params, period="6mo", initial_capital=10000):
     signals_log; apply them when calling analyze_asset in the live scan.)
     Returns dict: {score, win_rate, total_return, max_dd, trades}
     """
-    result = _run_backtest(symbol, period=period, initial_capital=initial_capital)
+    result = _run_backtest(symbol, period=period, initial_capital=initial_capital, params=params)
     if not result:
         return {"score": 0, "win_rate": 0, "total_return": 0, "max_dd": 0, "trades": 0}
 

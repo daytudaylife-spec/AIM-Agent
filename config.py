@@ -15,8 +15,6 @@ MARKET_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 IST = ZoneInfo("Asia/Kolkata")
 
-IST = ZoneInfo("Asia/Kolkata")
-
 # ---------------------------------------------------------------------------
 # 📋 Default watchlist – used when no watchlist file exists yet.
 # ---------------------------------------------------------------------------
@@ -101,6 +99,26 @@ AUTO_TRADE_ENABLED_DEFAULT = os.getenv(
     "AIM_AUTO_TRADE_ENABLED", "false"
 ).strip().lower() in {"1", "true", "yes", "y"}
 
+# Auto-sell stop-loss: on by default (downside protection)
+AUTO_SELL_STOP_LOSS_DEFAULT = os.getenv(
+    "AIM_AUTO_SELL_STOP_LOSS", "true"
+).strip().lower() in {"1", "true", "yes", "y"}
+
+# Daily loss limit (₹) - pauses auto-trade for the day if hit
+DAILY_LOSS_LIMIT_DEFAULT = float(os.getenv(
+    "AIM_DAILY_LOSS_LIMIT", "500.0"
+))
+
+# Daily profit target (₹) - pauses auto-trade for the day if hit
+DAILY_PROFIT_TARGET_DEFAULT = float(os.getenv(
+    "AIM_DAILY_PROFIT_TARGET", "1000.0"
+))
+
+# Require backtest validation before enabling auto-trade
+REQUIRE_BACKTEST_VALIDATION_DEFAULT = os.getenv(
+    "AIM_REQUIRE_BACKTEST_VALIDATION", "true"
+).strip().lower() in {"1", "true", "yes", "y"}
+
 # ---------------------------------------------------------------------------
 # 🧠 Adaptive / Learning Layer
 # ---------------------------------------------------------------------------
@@ -149,7 +167,7 @@ SEGMENT_SYMBOLS = {
         {"symbol": "TITAN.NS", "name": "Titan Company", "category": "Large Cap"},
         {"symbol": "ONGC.NS", "name": "Oil Gas Corp", "category": "Large Cap"},
         {"symbol": "LTIM.NS", "name": "Larsen & Toubro", "category": "Large Cap"},
-        {"symbol": "CIPLA.NS", "name": "Cognizant", "category": "Large Cap"},
+        {"symbol": "CIPLA.NS", "name": "Cipla", "category": "Large Cap"},
     ],
     "ETF": [
         {"symbol": "NIFTYBEES.NS", "name": "Nippon India ETF Nifty BeES", "category": "ETF"},
@@ -172,13 +190,21 @@ SEGMENT_SYMBOLS = {
         {"symbol": "YESBANK.NS", "name": "Yes Bank", "category": "Penny/Small Cap"},
         {"symbol": "GMRINFRA.NS", "name": "GMR Infrastructure", "category": "Penny/Small Cap"},
         {"symbol": "DishTV.NS", "name": "Dish TV India", "category": "Penny/Small Cap"},
-        {"symbol": "EssarOil.NS", "name": "Essar Oil", "category": "Penny/Small Cap"},
-        {"symbol": "AlokInd.NS", "name": "Alok Industries", "category": "Penny/Small Cap"},
-        {"symbol": "Jaiprakash.NS", "name": "Jaiprakash Associates", "category": "Penny/Small Cap"},
-        {"symbol": "Strides.NS", "name": "Strides Pharma", "category": "Penny/Small Cap"},
-        {"symbol": "TATAELX.NS", "name": "Tata Elxsi", "category": "Penny/Small Cap"},
-        {"symbol": "MOTHERSON.NS", "name": "Adani Enterprises", "category": "Large Cap"},
-        {"symbol": "CIPLA.NS", "name": "Cognizant", "category": "Large Cap"},
+        {"symbol": "ESSAROIL.NS", "name": "Essar Oil", "category": "Penny/Small Cap"},
+        {"symbol": "ALOKIND.NS", "name": "Alok Industries", "category": "Penny/Small Cap"},
+        {"symbol": "JAIPRAKASH.NS", "name": "Jaiprakash Associates", "category": "Penny/Small Cap"},
+        {"symbol": "STRIDES.NS", "name": "Strides Pharma", "category": "Penny/Small Cap"},
+        {"symbol": "TATATECH.NS", "name": "Tata Technologies", "category": "Penny/Small Cap"},
+        {"symbol": "MOTHERSON.NS", "name": "Samvardhana Motherson", "category": "Penny/Small Cap"},
+    ],
+    "Crypto": [
+        {"symbol": "BTC-USD", "name": "Bitcoin", "category": "Cryptocurrency"},
+        {"symbol": "ETH-USD", "name": "Ethereum", "category": "Cryptocurrency"},
+    ],
+    "US Stocks": [
+        {"symbol": "AAPL", "name": "Apple Inc.", "category": "US Large Cap"},
+        {"symbol": "TSLA", "name": "Tesla Inc.", "category": "US Large Cap"},
+        {"symbol": "NVDA", "name": "NVIDIA Corp", "category": "US Large Cap"},
     ],
 }
 
@@ -272,6 +298,30 @@ def load_settings():
             cast=lambda v: v.strip().lower() in {"1", "true", "yes", "y"},
             json_key="auto_trade",
             default=AUTO_TRADE_ENABLED_DEFAULT,
+        ),
+        "auto_sell_stop_loss": _setting(
+            "AIM_AUTO_SELL_STOP_LOSS",
+            cast=lambda v: v.strip().lower() in {"1", "true", "yes", "y"},
+            json_key="auto_sell_stop_loss",
+            default=AUTO_SELL_STOP_LOSS_DEFAULT,
+        ),
+        "daily_loss_limit": _setting(
+            "AIM_DAILY_LOSS_LIMIT",
+            cast=float,
+            json_key="daily_loss_limit",
+            default=DAILY_LOSS_LIMIT_DEFAULT,
+        ),
+        "daily_profit_target": _setting(
+            "AIM_DAILY_PROFIT_TARGET",
+            cast=float,
+            json_key="daily_profit_target",
+            default=DAILY_PROFIT_TARGET_DEFAULT,
+        ),
+        "require_backtest_validation": _setting(
+            "AIM_REQUIRE_BACKTEST_VALIDATION",
+            cast=lambda v: v.strip().lower() in {"1", "true", "yes", "y"},
+            json_key="require_backtest_validation",
+            default=REQUIRE_BACKTEST_VALIDATION_DEFAULT,
         ),
         "geo_sentiment": _setting(
             "AIM_GEOPOLITICS_SENTIMENT",

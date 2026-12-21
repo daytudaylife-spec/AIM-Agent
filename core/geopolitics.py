@@ -97,6 +97,9 @@ def refresh_geopolitics(manual_sentiment=None):
         last_refresh = datetime.now(IST) - timedelta(hours=99)
 
     should_refresh = (now - last_refresh) > timedelta(minutes=GEOPOLITICS_REFRESH_MINUTES)
+    # Always fetch if we have no headlines yet (first run / missing data)
+    if not data.get("headlines"):
+        should_refresh = True
 
     if should_refresh:
         try:
