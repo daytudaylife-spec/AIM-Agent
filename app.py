@@ -1988,14 +1988,22 @@ elif page == "Telegram Recipients":
     if st.button("Send Test Message to All Active Recipients", type="primary", width='stretch'):
         notifier = TelegramNotifier(TELEGRAM_BOT_TOKEN)
         if not TELEGRAM_BOT_TOKEN:
-            st.error("Telegram Bot Token not configured in .env file")
+            st.error("""
+            ❌ **Telegram Bot Token not configured!**
+
+            Please add your bot token:
+            - **Streamlit Cloud**: Go to App Settings → Secrets → Add `TELEGRAM_BOT_TOKEN`
+            - **Local**: Add `TELEGRAM_BOT_TOKEN=your_token` to your `.env` file
+
+            Get your token from @BotFather on Telegram.
+            """)
         else:
             results = notifier.send_to_all("🧪 Test message from AIM-Agent. Setup successful!")
             for res in results:
                 if res["success"]:
-                    st.success(f"Sent to {res['name']}")
+                    st.success(f"✅ Sent to {res['name']}")
                 else:
-                    st.error(f"Failed to {res['name']}: {res['message']}")
+                    st.error(f"❌ Failed to {res['name']}: {res['message']}")
 
 # ============================================================================
 # SETTINGS
@@ -2138,6 +2146,23 @@ elif page == "Settings":
     st.write(f"Timezone: Asia/Kolkata (IST)")
     st.write(f"Market Hours: Mon-Fri 09:15 - 15:30 IST")
     st.write(f"Watchlist Segments: {', '.join(SEGMENT_SYMBOLS.keys())}")
+    st.write("")
+    st.write(f"**Telegram Token Source:**", unsafe_allow_html=True)
+    import os as _os
+    import streamlit as _st
+    token_source = "Not configured"
+    try:
+        if _st.secrets.get("TELEGRAM_BOT_TOKEN"):
+            token_source = "Streamlit Cloud Secrets ☁️"
+    except Exception:
+        pass
+    if _os.getenv("TELEGRAM_BOT_TOKEN"):
+        token_source = ".env file 📄"
+    if TELEGRAM_BOT_TOKEN:
+        token_source = f"✅ Configured ({token_source})"
+    else:
+        token_source = "❌ Not configured"
+    st.write(token_source)
     st.markdown('</div>', unsafe_allow_html=True)
 
     if st.button("Save Settings", type="primary", width='stretch'):

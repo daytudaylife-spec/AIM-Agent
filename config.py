@@ -21,9 +21,9 @@ IST = ZoneInfo("Asia/Kolkata")
 def _get_secret(key, default=""):
     """Read secret from Streamlit Cloud secrets first, then fall back to .env."""
     try:
-        val = st.secrets.get(key, None)
-        if val:
-            return val
+        val = st.secrets[key]
+        if val and str(val).strip():
+            return str(val).strip()
     except Exception:
         pass
     return os.getenv(key, default)
