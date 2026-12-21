@@ -29,7 +29,7 @@ def test_default_watchlist_entries():
 
 def test_default_values():
     assert DAILY_CONTRIBUTION_DEFAULT == 1000.0
-    assert AUTO_DEBIT_PER_STOCK == 300.0
+    assert AUTO_DEBIT_PER_STOCK == 500.0
     assert MAX_RISK_PER_TRADE_PERCENT == 0.5
     assert MAX_PORTFOLIO_EXPOSURE_PERCENT == 20.0
     assert STOP_LOSS_ATR_MULTIPLIER == 2.0

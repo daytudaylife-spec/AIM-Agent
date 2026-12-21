@@ -81,7 +81,7 @@ class PaperTradingEngine:
         return self.portfolio.get("positions", {})
 
     def can_auto_buy(self, price):
-        """Check if enough cash for auto debit (₹300 default)."""
+        """Check if enough cash for auto debit (₹500 default)."""
         debit = self.portfolio.get("auto_debit_per_stock", AUTO_DEBIT_PER_STOCK)
         if price <= 0:
             return False, 0, 0
@@ -95,7 +95,7 @@ class PaperTradingEngine:
 
     def auto_buy(self, symbol, price, stop_loss, reason="Auto Buy - Geopolitics + Technical"):
         """
-        Auto debit ₹300 (configurable) from Cash Wallet and create position.
+        Auto debit ₹500 (configurable) from Cash Wallet and create position.
         Moves amount from Cash -> Invested wallet.
         """
         if not self.portfolio.get("auto_trade_enabled", False):

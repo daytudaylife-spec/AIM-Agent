@@ -67,15 +67,15 @@ def test_auto_buy_100k_capital():
     assert ok is False, f"Expected False when auto_trade disabled, got {ok}: {msg}"
     # Now enable
     engine.set_auto_trade(True)
-    # Add cash first - can_auto_buy: debit=300, price=100 => qty=3, cost=300
-    engine.portfolio["cash"] = 500.0
+    # Add cash first - can_auto_buy: debit=500, price=100 => qty=5, cost=500, txn=2.5
+    engine.portfolio["cash"] = 525.0
     engine.save()
     ok, msg = engine.auto_buy("RELIANCE.NS", 100.0, 95.0)
     assert ok is True, f"Expected True when auto_trade enabled with cash, got {ok}: {msg}"
     wallets = engine.get_wallets()
-    # Cash: 500 - (300 + txn_cost) where txn_cost = 300*0.05% = 1.5 → 199.85
-    assert abs(wallets["cash"] - 199.85) < 0.01, f"Expected cash 199.85, got {wallets['cash']}"
-    assert wallets["invested"] == 300.0
+    # Cash: 525 - (500 + 0.25 txn_cost) = 24.75
+    assert abs(wallets["cash"] - 24.75) < 0.01, f"Expected cash 24.75, got {wallets['cash']}"
+    assert wallets["invested"] == 500.0
 
 
 def test_auto_buy_insufficient_cash():
@@ -87,7 +87,7 @@ def test_auto_buy_insufficient_cash():
 
     engine = PaperTradingEngine()
     engine.set_auto_trade(True)
-    engine.portfolio["cash"] = 100.0  # not enough for ₹300 debit
+    engine.portfolio["cash"] = 100.0  # not enough for ₹500 debit
     ok, msg = engine.auto_buy("RELIANCE.NS", 100.0, 95.0)
     assert ok is False, f"Expected False with insufficient cash, got {ok}: {msg}"
 
@@ -101,16 +101,15 @@ def test_sell_position():
 
     engine = PaperTradingEngine()
     engine.set_auto_trade(True)
-    engine.portfolio["cash"] = 500.0
-    # Auto buy: ₹300 debit buys qty = int(300/100) = 3 shares @ 100 = 300
+    engine.portfolio["cash"] = 525.0
+    # Auto buy: ₹500 debit buys qty = int(500/100) = 5 shares @ 100 = 500
     ok, msg = engine.auto_buy("RELIANCE.NS", 100.0, 95.0)
     assert ok is True
     # Sell at price 110
     ok, msg = engine.sell_position("RELIANCE.NS", price=110.0)
     assert ok is True
     wallets = engine.get_wallets()
-    # Cash: 500 - 300 + (3*110 - 90 = 330 - 90 = 240 net?) 
-    # Actually: invested 300 -> cash gets net_proceeds = 3*110 - 6.6 = 323.4
+    # Cash: 24.75 + net proceeds (5*110 - 0.28 = 549.72) = 574.47
     # Let's verify state
     positions = engine.get_open_positions()
     assert len(positions) == 0, f"Expected no open positions, got {positions}"
@@ -127,7 +126,7 @@ def test_trade_history():
 
     engine = PaperTradingEngine()
     engine.set_auto_trade(True)
-    engine.portfolio["cash"] = 500.0
+    engine.portfolio["cash"] = 525.0
     engine.auto_buy("RELIANCE.NS", 100.0, 95.0)
     trades = engine.get_trade_history()
     assert len(trades) > 0

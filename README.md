@@ -1,4 +1,4 @@
-# Smart ₹500 Market Agent
+# AIM-Agent
 
 A self-sufficient, local-first Indian market intelligence and paper-trading agent.
 
@@ -9,7 +9,7 @@ A self-sufficient, local-first Indian market intelligence and paper-trading agen
 ## 🚀 New Vision (Implemented Today)
 
 1. **Auto ₹1000 Daily Credit** → Every day, ₹1000 is automatically credited to your **Cash Wallet** (paper/virtual money).
-2. **Auto ₹300 Debit per Stock** → When the bot finds a BUY CANDIDATE, it automatically debits ₹300 from Cash Wallet and creates a position in the **Invested Wallet**.
+2. **Auto up to ₹500 Debit per Stock** → When the bot finds a BUY CANDIDATE, it automatically debits up to ₹500 from Cash Wallet and creates a position in the **Invested Wallet**.
 3. **3-Wallet System**:
    - **Cash Wallet**: Available cash for new investments
    - **Invested Wallet**: Principal locked in open positions
@@ -21,6 +21,7 @@ A self-sufficient, local-first Indian market intelligence and paper-trading agen
 8. **Signal Strength Score (0‑100)** → Normalized conviction from raw -5→+5 score. Shows how strong the signal is, not just what it is.
 9. **Risk:Reward ≥ 2:1 Filter** → Before any auto‑buy (scan or manual quick‑buy), require potential gain ≥ 2× risk. Protects capital from low‑quality setups.
 10. **Trailing Stop‑Loss** → Each position stores a trailing stop initialized to the entry stop‑loss. Carried forward in price updates; only moves up if price rises, never down.
+12. **Adaptive Auto-Tune** → Optional learning layer that re-runs parameter sweeps on historical backtest results and auto-applies the best-performing signal thresholds (RSI bands, volume ratio, ATR multiplier, buy threshold, R:R gate) when enabled in Settings.
 11. **Outcome‑Ready Logging** → All signal details (signal_strength, risk_reward_ratio, volume_confirmed) captured in `signals_log.json` for post‑scan analysis and future learning loops.
 
 ---
@@ -149,24 +150,56 @@ The agent runs in a background thread and:
 
 1. **Refreshes geopolitics** every 15 minutes (and before every scan).
 2. **Scans markets** every hour during NSE market hours (09:15–15:30 IST, Mon–Fri).
-3. **Auto-buys** ₹300 worth of any BUY CANDIDATE if auto trade is enabled.
+3. **Auto-buys** up to ₹500 worth of any BUY CANDIDATE if auto trade is enabled.
 4. **Sends Telegram alerts** to your approved recipients.
 
 > ⚠️ **Important:** The Streamlit terminal/window must stay open for auto-scanning to work. If you close it, the background thread stops. For 24/7 cloud deployment later, run `app.py` on a VPS/Cloud server.
+
+## 📡 Full Market Scan (All Segments)
+
+The agent can scan **all market segments** rather than just the watchlist. Go to **Dashboard** and click **"Scan All Segments (Top 15 Each)"** to analyze the top 15 stocks from each segment:
+
+| Segment | Symbols |
+|---|---|
+| **Stocks** | Top 15 large/mid-cap NSE stocks (RELIANCE.NS, TCS.NS, HDFCBANK.NS, etc.) |
+| **ETF** | Top 5 NSE ETFs (NIFTYBEES.NS, BANKBEES.NS, JUNIORBEES.NS, etc.) |
+| **Gold** | Top 5 Gold ETFs (GOLDBEES.NS, HDFCGOLD.NS, ICICIGOLD.NS, etc.) |
+| **Penny Stocks** | Top 15 penny/small-cap NSE stocks (SUZLON.NS, IDEA.NS, RVNL.NS, etc.) |
+
+The scan runs technical analysis (RSI, EMA, MACD, ATR, volume + geopolitics modifier) on each symbol and flags BUY CANDIDATE signals with R:R ≥ 2:1. Results appear in the **Latest Market Signals** table on Dashboard, grouped by segment.
+
+---
+
+## 🧠 Adaptive Auto-Tune
+
+The agent can auto-tune its signal thresholds from historical backtest results. When **Adaptive Learning** is enabled in **Settings**, the agent periodically re-runs parameter sweeps over:
+
+- **RSI oversold/overbought bands**
+- **Volume confirmation ratio** (vs 20-day average)
+- **ATR stop-loss multiplier**
+- **Buy threshold** (score required for BUY CANDIDATE)
+- **Geopolitics weight** (±1 score adjust or ignore)
+- **R:R gate** (minimum risk‑reward ratio for auto‑buy)
+
+The best‑performing combo (by expectancy score) is saved to `data/adaptive_best_params.json` and applied to live scans. A minimum trade count is required before a combo is trusted, and the previous best params are retained if no new combo improves expectancy. Tuned params do **not** guarantee future results — always paper‑trade first.
+
+For details on how to enable and configure this, see the **Settings** page in the app.
 
 ---
 
 ## 💰 How the 3-Wallet Strategy Works
 
+## 💰 How the 3-Wallet Strategy Works
+
 1. **Cash Wallet**: Starts at ₹0. Every day, +₹1000 is credited automatically.
-2. **Invested Wallet**: When the bot buys a stock (₹300 auto debit), money moves from Cash → Invested.
+2. **Invested Wallet**: When the bot buys a stock (₹500 auto debit), money moves from Cash → Invested.
 3. **Gains Wallet**: Shows your profit/loss. When a stock rises, gains increase. When you sell at profit, realized gain moves here.
 
 **Example:**
 - Day 1: Cash Wallet = ₹1000
-- Bot finds RELIANCE BUY CANDIDATE at ₹2500 → Auto debit ₹300 → Buy 0 shares? Actually ₹300/₹2500 = 0 shares (too expensive). Bot waits for affordable stock.
-- Bot finds IDEA at ₹15 → Buy 20 shares = ₹300 → Cash: ₹700, Invested: ₹300
-- IDEA rises to ₹18 → Gains Wallet shows ₹60 profit (₹360 current - ₹300 invested)
+- Bot finds RELIANCE BUY CANDIDATE at ₹2500 → Auto debit ₹500 → Buy 0 shares? Actually ₹500/₹2500 = 0 shares (too expensive). Bot waits for affordable stock.
+- Bot finds IDEA at ₹15 → Buy 33 shares = ₹495 → Cash: ₹505, Invested: ₹495
+- IDEA rises to ₹18 → Gains Wallet shows ₹99 profit (₹594 current - ₹495 invested)
 
 ---
 

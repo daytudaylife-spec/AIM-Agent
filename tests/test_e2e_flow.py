@@ -54,18 +54,18 @@ def test_e2e_full_lifecycle_stored():
 
     # Step 3: Auto buy: enable auto trade, buy a stock -> cash debited, invested increased
     engine.set_auto_trade(True)
-    # set cash so that a buy at price=100 works: debit=300 -> qty=3, cost=300, txn=1.5
-    engine.portfolio["cash"] = 500.0
+    # set cash so that a buy at price=100 works: debit=500 -> qty=5, cost=500, txn=0.25
+    engine.portfolio["cash"] = 525.0
     ok, msg = engine.auto_buy("RELIANCE.NS", 100.0, 95.0)
     assert ok is True, f"auto_buy should succeed: {msg}"
     portfolio = _load_json(PORTFOLIO_FILE, {})
-    # cash = 500 - (300 + 0.15 txn_cost at 0.05%) = 199.85 ; invested = 300
-    assert abs(portfolio["cash"] - 199.85) < 0.01, f"cash after debit: {portfolio['cash']}"
-    assert abs(portfolio["invested"] - 300.0) < 0.01, "invested should equal cost"
+    # cash = 525 - (500 + 0.25 txn_cost) = 24.75 ; invested = 500
+    assert abs(portfolio["cash"] - 24.75) < 0.01, f"cash after debit: {portfolio['cash']}"
+    assert abs(portfolio["invested"] - 500.0) < 0.01, "invested should equal cost"
     # Position created
     assert "RELIANCE.NS" in portfolio["positions"], "Position should exist"
     pos = portfolio["positions"]["RELIANCE.NS"]
-    assert pos["quantity"] == 3
+    assert pos["quantity"] == 5
     # Trade recorded in trades.json
     trades = _load_json(TRADES_FILE, [])
     assert len(trades) == 1, f"Expected 1 trade, got {len(trades)}"
@@ -76,8 +76,8 @@ def test_e2e_full_lifecycle_stored():
     engine.update_position_prices({"RELIANCE.NS": 110.0})
     portfolio = _load_json(PORTFOLIO_FILE, {})
     pos = portfolio["positions"]["RELIANCE.NS"]
-    # current value = 3 * 110 = 330 ; invested = 300 -> unrealized = 30
-    assert abs(pos["unrealized_pnl"] - 30.0) < 0.01, f"unrealized pnl: {pos['unrealized_pnl']}"
+    # current value = 5 * 110 = 550 ; invested = 500 -> unrealized = 50
+    assert abs(pos["unrealized_pnl"] - 50.0) < 0.01, f"unrealized pnl: {pos['unrealized_pnl']}"
 
     # Step 5: Sell the position -> trade recorded, wallets updated
     ok, msg = engine.sell_position("RELIANCE.NS", price=110.0)
@@ -88,9 +88,9 @@ def test_e2e_full_lifecycle_stored():
     assert len(trades) == 2, f"Expected 2 trades, got {len(trades)}"
     assert trades[1]["type"] == "SELL"
     assert trades[1]["symbol"] == "RELIANCE.NS"
-    # SELL realized PnL should be positive (~29.83 after 0.17 txn cost on 330 proceeds)
+    # SELL realized PnL should be positive (~49.72 after txn cost on 550 proceeds)
     assert trades[1]["pnl"] > 0
-    assert abs(trades[1]["pnl"] - 29.83) < 0.05
+    assert abs(trades[1]["pnl"] - 49.72) < 0.05
 
     # Step 6: Analysis (fetch + analyze) with mocked yfinance stores signal log entry
     idx = pd.date_range("2023-01-01", periods=120, freq="D")

@@ -11,7 +11,7 @@ class AutoScanner:
     Background thread:
     1. Refreshes geopolitics before market opens / regularly.
     2. Scans markets every hour during NSE hours.
-    3. Auto-trades if enabled (₹300 debit per buy candidate).
+    3. Auto-trades if enabled (up to ₹500 debit per buy candidate).
     """
     def __init__(self, scan_callback, interval_minutes=60):
         self.scan_callback = scan_callback

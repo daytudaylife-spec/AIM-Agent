@@ -1,5 +1,5 @@
 """
-Smart ₹500 Market Agent - Streamlit Dashboard
+AIM-Agent - Streamlit Dashboard
 No login, no signup, no external database. Everything local (JSON files).
 """
 
@@ -14,8 +14,9 @@ from config import (
     WATCHLIST_FILE, PORTFOLIO_FILE, TRADES_FILE, RECIPIENTS_FILE,
     SETTINGS_FILE, SIGNALS_LOG_FILE, MARKET_CACHE_DIR,
     MAX_RISK_PER_TRADE_PERCENT, MAX_PORTFOLIO_EXPOSURE_PERCENT,
-    STOP_LOSS_ATR_MULTIPLIER, TELEGRAM_BOT_TOKEN, AUTO_DEBIT_PER_STOCK,
-    AUTO_TRADE_ENABLED_DEFAULT, GEOPOLITICS_SENTIMENT_DEFAULT
+    STOP_LOSS_ATR_MULTIPLIER, SEGMENT_SYMBOLS, TELEGRAM_BOT_TOKEN, AUTO_DEBIT_PER_STOCK,
+    AUTO_TRADE_ENABLED_DEFAULT, GEOPOLITICS_SENTIMENT_DEFAULT,
+    ADAPTIVE_ENABLE_DEFAULT, ADAPTIVE_RETRAIN_DAYS_DEFAULT, ADAPTIVE_TUNE_LOG_FILE
 )
 from core.market_data import is_market_open, fetch_ohlcv, get_market_status, get_current_price, fetch_daily_history
 from core.signal_engine import analyze_asset
@@ -29,10 +30,11 @@ from core.notifications import (
 from core.geopolitics import refresh_geopolitics, set_manual_sentiment, load_json, save_json
 from core.backtest import run_backtest
 from core.scheduler import AutoScanner
+from core.optimizer import load_best_params, auto_tune, reset_adaptive
 import json
 
 st.set_page_config(
-    page_title="Smart ₹500 Market Agent",
+    page_title="AIM-Agent",
     page_icon="📊",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -234,27 +236,56 @@ def load_settings():
         "auto_trade": AUTO_TRADE_ENABLED_DEFAULT,
         "geo_sentiment": GEOPOLITICS_SENTIMENT_DEFAULT,
         "auto_scan": False,
-        "last_scan_time": None
+        "last_scan_time": None,
+        "adaptive_enable": ADAPTIVE_ENABLE_DEFAULT,
+        "adaptive_retrain_days": ADAPTIVE_RETRAIN_DAYS_DEFAULT
     })
 
 def save_settings(settings):
     save_json(SETTINGS_FILE, settings)
 
-def run_scan_cycle(auto_trade=False):
+def build_segment_items(top_n=15):
+    """Build scan items from all configured segments, taking top_n per segment."""
+    items = []
+    for seg in ["Stocks", "ETF", "Gold", "Penny Stocks"]:
+        for s in SEGMENT_SYMBOLS.get(seg, [])[:top_n]:
+            items.append(s)
+    return items
+
+def run_scan_cycle(auto_trade=False, items=None):
     """Full scan: geopolitics refresh -> market scan -> signals -> optional auto buy."""
     # 1. Refresh geopolitics before market status
     geo = refresh_geopolitics()
     st.session_state.geo_data = geo
     geo_score = geo.get("score", 0)
 
-    watchlist = load_watchlist()
+    # 2. Adaptive layer: load best params if enabled; auto-tune when retrain due
+    settings = load_settings()
+    best_params = None
+    if settings.get("adaptive_enable", ADAPTIVE_ENABLE_DEFAULT):
+        best_params = load_best_params()
+        # Auto-tune if retrain due (no last_tune date or older than retrain_days)
+        tune_log = load_json(ADAPTIVE_TUNE_LOG_FILE, {})
+        last_tune = tune_log.get("last_tune", None)
+        need_tune = (last_tune is None or
+                     datetime.now(IST) - datetime.fromisoformat(last_tune) >
+                     timedelta(days=int(settings.get("adaptive_retrain_days", ADAPTIVE_RETRAIN_DAYS_DEFAULT))))
+        if need_tune:
+            with st.spinner("Auto-tuning signal parameters..."):
+                tuned = auto_tune(symbols=items if items else None)
+                if tuned:
+                    best_params = tuned
+                    st.success(f"Auto-tuned signal parameters (score {tuned.get('score', 0)}).")
+
+    if items is None:
+        items = load_watchlist()
     engine = st.session_state.engine
     results = []
 
-    for item in watchlist:
+    for item in items:
         symbol = item["symbol"]
         df = fetch_ohlcv(symbol, period="1mo", interval="1h")
-        analysis = analyze_asset(symbol, df, geopolitics_score=geo_score)
+        analysis = analyze_asset(symbol, df, geopolitics_score=geo_score, params=best_params)
         analysis["category"] = item.get("category", "")
 
         # Auto buy logic: if BUY CANDIDATE and auto trade enabled
@@ -321,13 +352,13 @@ def stop_auto_scanner():
     st.session_state.auto_scan_enabled = False
 
 # ---------------- Sidebar ----------------
-st.sidebar.title("📊 Smart ₹500 Agent")
+st.sidebar.title("📊 AIM-Agent")
 st.sidebar.markdown("**Local Only • No Login • No Database**")
 
 page = st.sidebar.radio(
     "Navigate",
     ["Dashboard", "Wallet", "Run Analysis", "Portfolio", "Trade History",
-     "Watchlist", "Geopolitics", "Backtest", "Telegram Recipients", "Settings"],
+     "Watchlist", "Geopolitics", "Backtest", "Telegram Recipients", "Settings", "Info"],
     index=0
 )
 
@@ -341,14 +372,7 @@ st.sidebar.divider()
 
 # ---------------- Dashboard ----------------
 if page == "Dashboard":
-    st.title("Smart ₹500 Market Agent")
-    st.markdown("""
-    <div class="info-card">
-    <b>⚠️ DISCLAIMER:</b> This is a research and paper-trading prototype. It is NOT SEBI-registered investment advice.<br>
-    Signals are generated by deterministic technical indicators (RSI, EMA, MACD, ATR) + geopolitics sentiment.<br>
-    No real money is traded. Past/simulated performance does not guarantee future results.
-    </div>
-    """, unsafe_allow_html=True)
+    st.title("AIM-Agent")
 
     st.divider()
 
@@ -399,6 +423,15 @@ if page == "Dashboard":
             st.session_state.geo_data = geo
             st.success("Geopolitics refreshed.")
             st.rerun()
+
+    if st.button("📡 Scan All Segments (Top 15 Each)", type="secondary", use_container_width=True):
+        segment_items = build_segment_items(top_n=15)
+        results, geo = run_scan_cycle(auto_trade=False, items=segment_items)
+        st.session_state.last_scan_results = results
+        # Keep geopolitics too
+        st.session_state.geo_data = geo
+        st.success(f"Scan complete across {len(segment_items)} symbols from all segments. Analyzed {len(results)} assets.")
+        st.rerun()
 
     st.divider()
 
@@ -474,6 +507,13 @@ if page == "Dashboard":
                 with st.expander(f"{r['symbol']} - ₹{r['price']}"):
                     st.write(f"**Reason:** {', '.join(r['reasons'])}")
                     st.write(f"**Stop Loss:** ₹{r['stop_loss']}")
+                    st.caption(
+                        f"Risk: ₹{r['price'] - r['stop_loss']:.2f}, "
+                        f"Target: ₹{r['price'] + (r['price'] - r['stop_loss']) * r.get('risk_reward_ratio', 0):.2f} "
+                        f"({r.get('risk_reward_ratio', 0):.1f}:1 ratio) — will auto-buy if approved"
+                    )
+                    st.progress(int(r.get("signal_strength", 0)) / 100.0,
+                                text=f"Signal Strength: {int(r.get('signal_strength', 0))}/100")
                     colb1, colb2 = st.columns(2)
                     with colb1:
                         if st.button(f"Paper Buy {r['symbol']}", key=f"buy_{r['symbol']}"):
@@ -566,13 +606,13 @@ elif page == "Wallet":
 
     # Auto trade toggle
     st.subheader("Auto Trade Settings")
-    auto_trade = st.toggle("Enable Auto Buy (₹300 debit per stock)", value=engine.portfolio.get("auto_trade_enabled", False))
+    auto_trade = st.toggle("Enable Auto Buy (up to ₹500 per stock)", value=engine.portfolio.get("auto_trade_enabled", False))
     if auto_trade != engine.portfolio.get("auto_trade_enabled", False):
         engine.set_auto_trade(auto_trade)
         settings["auto_trade"] = auto_trade
         save_settings(settings)
         st.success(f"Auto trade {'enabled' if auto_trade else 'disabled'}.")
-    st.caption("When enabled, the bot automatically debits ₹300 from Cash Wallet and buys on BUY CANDIDATE signals during scans.")
+    st.caption("When enabled, the bot automatically debits up to ₹500 from Cash Wallet and buys on BUY CANDIDATE signals during scans.")
 
 # ---------------- Run Analysis ----------------
 elif page == "Run Analysis":
@@ -655,6 +695,11 @@ elif page == "Portfolio":
             invested = pos.get("invested_amount", pos["quantity"] * pos["entry_price"])
             unrealized_pnl = market_value - invested
             total_value += market_value
+            ts = pos.get("trailing_stop")
+            if ts is not None and isinstance(ts, (int, float)):
+                ts_badge = f"₹{ts} — {'✅ Above trailing stop' if price >= ts else '⚠️ Below trailing stop'}"
+            else:
+                ts_badge = "N/A — no trailing stop set"
             pos_data.append({
                 "Symbol": symbol,
                 "Qty": pos["quantity"],
@@ -664,6 +709,7 @@ elif page == "Portfolio":
                 "Current Value": f"₹{market_value:,.2f}",
                 "Unrealized P&L": f"₹{unrealized_pnl:,.2f}",
                 "Stop Loss": f"₹{pos.get('stop_loss', 'N/A')}",
+                "Trailing Stop": ts_badge,
                 "Status": pos.get("status", "OPEN")
             })
         st.dataframe(pd.DataFrame(pos_data), use_container_width=True)
@@ -938,7 +984,7 @@ elif page == "Telegram Recipients":
         if not TELEGRAM_BOT_TOKEN:
             st.error("Telegram Bot Token not configured in .env file")
         else:
-            results = notifier.send_to_all("🧪 Test message from Smart ₹500 Market Agent. Setup successful!")
+            results = notifier.send_to_all("🧪 Test message from AIM-Agent. Setup successful!")
             for res in results:
                 if res["success"]:
                     st.success(f"Sent to {res['name']}")
@@ -953,8 +999,25 @@ elif page == "Settings":
     st.subheader("Risk Management")
     max_risk = st.number_input("Max Risk per Trade (%)", min_value=0.1, max_value=10.0, value=MAX_RISK_PER_TRADE_PERCENT, step=0.1)
     max_exposure = st.number_input("Max Portfolio Exposure per Position (%)", min_value=1.0, max_value=100.0, value=MAX_PORTFOLIO_EXPOSURE_PERCENT, step=1.0)
-    auto_debit = st.number_input("Auto Debit per Stock (₹)", min_value=100.0, max_value=5000.0, value=float(settings.get("auto_debit", AUTO_DEBIT_PER_STOCK)), step=50.0)
+    auto_debit = st.slider("Auto Debit per Stock (₹)", min_value=100.0, max_value=500.0, value=min(max(float(settings.get("auto_debit", AUTO_DEBIT_PER_STOCK)), 100.0), 500.0), step=50.0)
     daily_contrib = st.number_input("Daily Contribution (₹)", min_value=0.0, max_value=100000.0, value=float(settings.get("daily_contribution", DAILY_CONTRIBUTION_DEFAULT)), step=100.0)
+
+    st.subheader("Adaptive Learning")
+    adaptive_enable = st.toggle("Enable Adaptive Auto-Tune", value=settings.get("adaptive_enable", ADAPTIVE_ENABLE_DEFAULT), help="When ON, signal thresholds auto-tune from backtest results every retrain interval.")
+    adaptive_retrain_days = st.number_input("Retrain Interval (days)", min_value=1, max_value=90, value=int(settings.get("adaptive_retrain_days", ADAPTIVE_RETRAIN_DAYS_DEFAULT)), step=1)
+    st.caption("Adaptive mode re-runs parameter sweeps on historical data; best combo replaces hardcoded thresholds.")
+
+    if st.button("Auto Tune Now"):
+        with st.spinner("Running parameter sweep..."):
+            tuned = auto_tune(symbols=build_segment_items(5))
+            if tuned:
+                st.success(f"Auto-tuned params saved: {tuned}")
+            else:
+                st.warning("Insufficient trade data to auto-tune; keep defaults.")
+
+    if st.button("Reset Adaptive State"):
+        reset_adaptive()
+        st.success("Adaptive state cleared (best params + tune log removed).")
 
     st.subheader("Telegram Bot")
     token = st.text_input("Telegram Bot Token", value=TELEGRAM_BOT_TOKEN, type="password")
@@ -969,23 +1032,124 @@ elif page == "Settings":
     if st.button("Save Settings"):
         settings["daily_contribution"] = daily_contrib
         settings["auto_debit"] = auto_debit
+        settings["adaptive_enable"] = adaptive_enable
+        settings["adaptive_retrain_days"] = adaptive_retrain_days
         save_settings(settings)
         st.success("Settings saved locally.")
+
+# ---------------- Info ----------------
+elif page == "Info":
+    st.title("ℹ️ About AIM-Agent")
+
+    st.subheader("How It Works")
+    st.markdown("""
+    AIM-Agent is a self-hosted, local-first market intelligence and paper-trading agent for Indian markets (NSE).
+    
+    1. **Market Data**: Fetches live EOD data for NSE stocks, ETFs, Gold, and Penny Stocks via Yahoo Finance (free).
+    2. **Signal Engine**: Runs deterministic technical analysis (RSI, EMA, MACD, ATR, Support/Resistance) + volume confirmation.
+    3. **Geopolitics Modifier**: Refreshes free RSS news headlines before every market scan; sentiment adjusts technical scores.
+    4. **Signal Classification**: BUY CANDIDATE (≥3), WATCH (=2), WAIT (=1), EXIT REVIEW (≤-2), DATA UNAVAILABLE.
+    5. **Risk:Reward Gate**: Only auto-buy if potential gain ≥ 2× risk (R:R ≥ 2:1).
+    6. **Auto Trading**: If enabled, the agent debits up to ₹500 per stock from Cash Wallet and creates a position on BUY CANDIDATE signals.
+    7. **3-Wallet System**: Cash (available), Invested (locked principal), Gains (realized + unrealized P&L).
+    8. **Trailing Stop-Loss**: Each position carries a trailing stop initialized at entry stop-loss; moves up only if price rises.
+    9. **Adaptive Auto-Tune**: Optional learning layer that re-runs parameter sweeps (RSI bands, volume ratio, ATR multiplier, buy threshold, R:R gate) on historical backtest results and applies the best-performing combo as live thresholds when enabled in Settings.
+    """)
+
+    st.subheader("Execution Steps")
+    st.markdown("""
+    1. Open `app.py` with Streamlit (`streamlit run app.py`).
+    2. Review the **Dashboard** — wallets refresh with daily ₹1000 credit and geopolitics sentiment auto-refreshes.
+    3. Go to **Run Analysis** to scan all market segments (stocks, ETFs, Gold, Penny Stocks) and see BUY CANDIDATE signals.
+    4. On **Dashboard** → Buy Candidates, click "Paper Buy" for any candidate (manual), or enable Auto Trade in **Settings** for automatic buying.
+    5. Monitor positions on **Portfolio** — trailing stop status, unrealized P&L, equity curve.
+    6. View **Trade History** for all BUY/SELL records and realized P&L.
+    7. Configure risk limits in **Settings** (auto-debit ₹100–₹500 per stock, max exposure, daily contribution).
+    """)
+
+    st.subheader("Functionalities Implemented")
+    st.markdown("""
+    | Feature | Description |
+    |---|---|
+    | Auto ₹1000 Daily Credit | Every day, ₹1000 credited to Cash Wallet (paper money) |
+    | Auto Max ₹500 per Stock | Agent debits up to ₹500 per stock on BUY CANDIDATE signals |
+    | 3-Wallet System | Cash / Invested / Gains with real-time P&L tracking |
+    | Geopolitics Sentiment | RSS headlines refresh before scans; bullish/bearish/neutral modifier |
+    | Technical Indicators | RSI, EMA20/EMA50, MACD, ATR, Support/Resistance |
+    | Volume Confirmation | BUY CANDIDATE only if volume > 1.2× 20-day average |
+| Signal Strength Score (0–100) | Normalized conviction from raw score |
+| Risk:Reward ≥ 2:1 Filter | Auto-buy only if potential gain ≥ 2× risk |
+| Trailing Stop-Loss | Initialized at entry stop-loss, moves up only if price rises |
+| Adaptive Auto-Tune | Optional learning layer re-optimizes signal thresholds from backtest results |
+    | Top 15 per Segment | Scans Stocks + ETFs + Gold + Penny Stocks; shows top 15 per segment |
+    | Paper Trading | Virtual money only — no real brokerage, no real money |
+    | Backtest | Test signal logic on 6 months of historical data |
+    | Telegram Alerts | Send trade/scan alerts via Telegram Bot |
+    | Data Persistence | All state stored in local `data/` JSON files |
+    """)
+
+    st.subheader("Auto-Trading Decision Logic")
+    st.markdown("""
+    The agent takes automatic trading decisions based on:
+    
+    **Step 1 — Geopolitics**: Before every scan, RSS headlines are analyzed for bullish/bearish/neutral sentiment. 
+    - Bullish (≥ +3): +1 score boost to all candidates
+    - Bearish (≤ -3): -1 score penalty
+    
+    **Step 2 — Technical Scan**: Each symbol is scored (−5 to +5) using EMA trend, RSI, MACD, support/resistance, and volume.
+    
+    **Step 3 — Classification**: 
+    - ≥ +3 → BUY CANDIDATE
+    - == +2 → WATCH
+    - ≤ −2 → EXIT REVIEW
+    
+    **Step 4 — Risk Gate**: Only BUY CANDIDATES with R:R ≥ 2:1 qualify for auto-buy.
+    
+    **Step 5 — Execution**: If Auto Trade is enabled and Cash Wallet has sufficient funds, debits up to ₹500 per stock (qty = ₹500 ÷ price) and opens a position with a trailing stop-loss.
+    
+    All decisions are logged in `signals_log.json` for post-scan analysis.
+    """)
+
+    st.subheader("Adaptive Learning")
+    st.markdown("""
+    The adaptive layer replaces hardcoded signal thresholds with data-tuned values discovered from backtesting:
+
+    **Parameters tuned**:
+    - `rsi_oversold` / `rsi_overbought` — RSI entry/exit bands
+    - `volume_ratio` — minimum volume vs 20-day average to confirm a breakout
+    - `atr_multiplier` — stop-loss distance from entry price
+    - `buy_threshold` — score required for BUY CANDIDATE classification
+    - `geo_weight` — whether geopolitics adjusts the score (±1) or is ignored
+    - `rr_gate` — minimum R:R ratio to auto-buy
+
+    **How it works**:
+    1. Turn **Enable Adaptive Auto-Tune** ON in Settings (OFF by default for safety).
+    2. Click **Auto Tune Now** or wait for the retrain interval (default 30 days).
+    3. The agent runs a parameter sweep over backtest history, scores each combo by expectancy (win rate × total return − drawdown penalty), and saves the best combo to `data/adaptive_best_params.json`.
+    4. Subsequent scans apply the tuned params instead of hardcoded defaults.
+
+    **Guardrails**: a minimum trade count is required before a combo is trusted, and the previous best params are kept if no new combo improves expectancy. Tuned params do NOT guarantee future results — paper-trade first.
+    """)
 
 # ---------------- Footer ----------------
 st.divider()
 st.caption("""
-Smart ₹500 Market Agent - Self-hosted, local-first, privacy-focused.
+⚠️ DISCLAIMER: This is a research and paper-trading prototype. It is NOT SEBI-registered investment advice.
+Signals are generated by deterministic technical indicators (RSI, EMA, MACD, ATR) + geopolitics sentiment.
+No real money is traded. Past/simulated performance does not guarantee future results.
+
+AIM-Agent - Self-hosted, local-first, privacy-focused.
 Built with Python, Streamlit, yfinance, and Telegram Bot API.
 No paid AI APIs. No external database. No login/signup.
 
 New in this version:
 • Auto ₹1000 Daily Credit → Every day, ₹1000 is automatically credited to your Cash Wallet (paper/virtual money).
-• Auto ₹300 Debit per Stock → When the bot finds a BUY CANDIDATE, it automatically debits ₹300 from Cash Wallet and creates a position in the Invested Wallet.
+• Auto Max ₹500 per Stock → The agent decides how much to invest in each stock (up to ₹500), based on signal quality.
 • 3-Wallet System: Cash / Invested / Gains
 • Geopolitics sentiment that refreshes before market status
 • Historical backtesting on old performance data
 • Signal Distribution chart on Dashboard
 • Portfolio Equity Curve chart
+• Volume confirmation, Signal Strength score, R:R≥2 filter, Trailing stop-loss
 
 """)

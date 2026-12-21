@@ -4,10 +4,13 @@ from core.indicators import (
     calculate_atr, calculate_support_resistance, calculate_volume_ma
 )
 
-def analyze_asset(symbol, df, geopolitics_score=0):
+def analyze_asset(symbol, df, geopolitics_score=0, params=None):
     """
     Analyze a single asset using deterministic technical indicators.
     geopolitics_score: -10 to +10 modifier from geopolitics module.
+    params: optional dict overriding hardcoded thresholds (adaptive layer):
+      rsi_oversold, rsi_overbought, volume_ratio, atr_multiplier,
+      buy_threshold, geo_weight, rr_gate
     """
     if df is None or df.empty or len(df) < 50:
         return {
@@ -44,6 +47,16 @@ def analyze_asset(symbol, df, geopolitics_score=0):
     reasons = []
     score = 0
 
+    # Resolve thresholds: params > hardcoded defaults
+    p = params or {}
+    rsi_oversold = p.get("rsi_oversold", 30)
+    rsi_overbought = p.get("rsi_overbought", 70)
+    vol_ratio_threshold = p.get("volume_ratio", 1.2)
+    atr_mult = p.get("atr_multiplier", 2.0)
+    buy_threshold = p.get("buy_threshold", 3)
+    geo_weight = p.get("geo_weight", 1)
+    rr_gate = p.get("rr_gate", 2.0)
+
     # Trend
     if pd.notna(ema20) and pd.notna(ema50):
         if ema20 > ema50:
@@ -55,10 +68,10 @@ def analyze_asset(symbol, df, geopolitics_score=0):
 
     # RSI
     if pd.notna(rsi):
-        if rsi < 30:
+        if rsi < rsi_oversold:
             score += 1
             reasons.append(f"RSI Oversold ({rsi:.1f})")
-        elif rsi > 70:
+        elif rsi > rsi_overbought:
             score -= 1
             reasons.append(f"RSI Overbought ({rsi:.1f})")
         else:
@@ -87,7 +100,7 @@ def analyze_asset(symbol, df, geopolitics_score=0):
         vol_ma = calculate_volume_ma(df[volume_col], 20).iloc[-1]
         volume = float(df[volume_col].iloc[-1])
         vol_ratio = volume / vol_ma if vol_ma > 0 else 1.0
-        volume_confirmed = vol_ratio > 1.2
+        volume_confirmed = vol_ratio > vol_ratio_threshold
         if volume_confirmed:
             score += 1
             reasons.append(f"Volume Surge ({vol_ratio:.1f}x avg)")
@@ -98,18 +111,21 @@ def analyze_asset(symbol, df, geopolitics_score=0):
         volume = None
         vol_ratio = 1.0
 
-    # --- Geopolitics Modifier ---
-    if geopolitics_score >= 3:
-        score += 1
-        reasons.append("Geopolitics: Bullish sentiment (+1)")
-    elif geopolitics_score <= -3:
-        score -= 1
-        reasons.append("Geopolitics: Bearish sentiment (-1)")
+    # --- Geopolitics Modifier (gated by geo_weight) ---
+    if geo_weight == 1:
+        if geopolitics_score >= 3:
+            score += 1
+            reasons.append("Geopolitics: Bullish sentiment (+1)")
+        elif geopolitics_score <= -3:
+            score -= 1
+            reasons.append("Geopolitics: Bearish sentiment (-1)")
+        else:
+            reasons.append(f"Geopolitics: Neutral ({geopolitics_score})")
     else:
-        reasons.append(f"Geopolitics: Neutral ({geopolitics_score})")
+        reasons.append("Geopolitics: Ignored (adaptive weight=0)")
 
-    # Signal Classification
-    if score >= 3:
+    # Signal Classification (configurable buy_threshold)
+    if score >= buy_threshold:
         signal = "BUY CANDIDATE"
     elif score == 2:
         signal = "WATCH"
@@ -120,15 +136,15 @@ def analyze_asset(symbol, df, geopolitics_score=0):
     else:
         signal = "WAIT"
 
-    stop_loss = round(price - (2.0 * atr), 2) if pd.notna(atr) else None
+    stop_loss = round(price - (atr_mult * atr), 2) if pd.notna(atr) else None
 
     # Signal strength: normalized 0-100 from raw score (-5 to +5)
     signal_strength = round(max(0, min(100, ((score + 5) / 10.0) * 100)))
 
-    # Risk:Reward ratio (potential 2:1 target vs risk)
+    # Risk:Reward ratio (potential target vs risk)
     if pd.notna(stop_loss) and stop_loss < price:
         risk = price - stop_loss
-        reward = 2 * risk  # 2:1 target
+        reward = rr_gate * risk  # target = rr_gate × risk
         risk_reward_ratio = round(reward / risk, 2) if risk > 0 else 0
     else:
         risk_reward_ratio = 0
@@ -142,7 +158,7 @@ def analyze_asset(symbol, df, geopolitics_score=0):
         "price": round(price, 2),
         "rsi": round(float(rsi), 2) if pd.notna(rsi) else None,
         "ema20": round(float(ema20), 2) if pd.notna(ema20) else None,
-        "ema50": round(float(ema50), 2) if pd.notna(ema50) else None,
+        "ema50": round(float(ema20), 2) if pd.notna(ema50) else None,
         "stop_loss": stop_loss,
         "atr": round(float(atr), 2) if pd.notna(atr) else None,
         "support": support,
