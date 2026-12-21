@@ -304,6 +304,22 @@ def run_scan_cycle(auto_trade=False, items=None):
         analysis["effective_geo_weight"] = effective_geo_weight
         analysis["category"] = item.get("category", "")
 
+        # Price/trend review: good for paper trading if price increased or trend improved since last scan
+        previous_results = {r["symbol"]: r for r in st.session_state.get("last_scan_results", [])}
+        prev = previous_results.get(symbol)
+        price_increased = False
+        trend_improved = False
+        if prev:
+            prev_price = prev.get("price")
+            if analysis["price"] and prev_price and analysis["price"] > prev_price:
+                price_increased = True
+            # Trend improved: signal strength higher than previous
+            if int(analysis.get("signal_strength", 0)) > int(prev.get("signal_strength", 0)):
+                trend_improved = True
+        analysis["price_increased"] = price_increased
+        analysis["trend_improved"] = trend_improved
+        analysis["good_for_paper_trade"] = price_increased or trend_improved
+
         # Auto buy logic: if BUY CANDIDATE and auto trade enabled
         if auto_trade and engine.portfolio.get("auto_trade_enabled", False):
             if analysis["signal"] == "BUY CANDIDATE" and analysis["price"]:
@@ -356,7 +372,7 @@ def run_scan_cycle(auto_trade=False, items=None):
 def start_auto_scanner():
     def callback():
         run_scan_cycle(auto_trade=True)
-    scanner = AutoScanner(callback, interval_minutes=60)
+    scanner = AutoScanner(callback, interval_minutes=15)
     scanner.start()
     st.session_state.scanner = scanner
     st.session_state.auto_scan_enabled = True
@@ -397,46 +413,10 @@ if page == "Dashboard":
     # Auto daily credit
     engine.add_daily_contribution()
 
-    # --- 25% Agent Activity Panel (left) ---
-    with st.sidebar:
-        st.subheader("🤖 Agent Activity")
-        # Scanning status
-        if st.session_state.get("scanner") and st.session_state.scanner and st.session_state.scanner.is_alive():
-            st.info("🔄 Auto-scanning active")
-            st.caption(f"Last scan: {st.session_state.get('last_scan_time', 'N/A')[:16]}")
-        else:
-            st.info("⏸ Auto-scanning stopped")
-        
-        # Auto-trade status
-        auto_trade = engine.portfolio.get("auto_trade_enabled", False)
-        st.toggle("Auto Trade", value=auto_trade, disabled=True)
-        if auto_trade:
-            st.success("Auto-trading enabled — up to ₹500 per stock on BUY CANDIDATE signals")
-        else:
-            st.info("Auto-trading disabled — manual decisions only")
-        
-        # Recent executions
-        st.caption("**Recent Executions:**")
-        trades = engine.get_trade_history()
-        if trades:
-            for t in trades[-3:]:  # show last 3
-                side = "BUY" if t["type"] == "BUY" else "SELL"
-                st.caption(f"{side}: {t['symbol']} @ ₹{t['price']} ({t['type']})")
-        else:
-            st.caption("No executions yet")
-        
-        st.divider()
-        st.caption("Agent decisions are rule-based (RSI, EMA, MACD, ATR, volume + geopolitics)")
-        st.caption("R:R ≥ 2:1 filter applied automatically")
-
     # --- 50% Main Content Area ---
     # Refresh geopolitics on dashboard load
     geo = refresh_geopolitics()
     st.session_state.geo_data = geo
-
-    settings = load_settings()
-    # Auto daily credit
-    engine.add_daily_contribution()
 
     wallets = engine.get_wallets()
 
@@ -478,6 +458,37 @@ if page == "Dashboard":
             st.rerun()
 
     st.divider()
+
+    # --- Agent Activity Panel (right side) ---
+    with st.expander("🤖 Agent Activity"):
+        # Scanning status
+        if st.session_state.get("scanner") and st.session_state.scanner and st.session_state.scanner.is_alive():
+            st.info("🔄 Auto-scanning active")
+            st.caption(f"Last scan: {st.session_state.get('last_scan_time', 'N/A')[:16]}")
+        else:
+            st.info("⏸ Auto-scanning stopped")
+        
+        # Auto-trade status
+        auto_trade = engine.portfolio.get("auto_trade_enabled", False)
+        st.toggle("Auto Trade", value=auto_trade, disabled=True)
+        if auto_trade:
+            st.success("Auto-trading enabled — up to ₹500 per stock on BUY CANDIDATE signals")
+        else:
+            st.info("Auto-trading disabled — manual decisions only")
+        
+        # Recent executions
+        st.caption("**Recent Executions:**")
+        trades = engine.get_trade_history()
+        if trades:
+            for t in trades[-3:]:  # show last 3
+                side = "BUY" if t["type"] == "BUY" else "SELL"
+                st.caption(f"{side}: {t['symbol']} @ ₹{t['price']} ({t['type']})")
+        else:
+            st.caption("No executions yet")
+        
+        st.divider()
+        st.caption("Agent decisions are rule-based (RSI, EMA, MACD, ATR, volume + geopolitics)")
+        st.caption("R:R ≥ 2:1 filter applied automatically")
 
     # --- 25% Right Panel (scan results + signals) ---
     # Latest Signals + Signal Distribution Chart
@@ -587,6 +598,8 @@ if page == "Dashboard":
                     )
                     st.progress(int(r.get("signal_strength", 0)) / 100.0,
                                 text=f"Signal Strength: {int(r.get('signal_strength', 0))}/100")
+                    if r.get("good_for_paper_trade"):
+                        st.success("✅ Price/trend increased since last scan — good to go for paper trading")
                     colb1, colb2 = st.columns(2)
                     with colb1:
                         if st.button(f"Paper Buy {r['symbol']}", key=f"buy_{r['symbol']}"):
@@ -631,7 +644,7 @@ if page == "Dashboard":
         else:
             if st.button("▶ START AUTO SCANNING", use_container_width=True):
                 start_auto_scanner()
-                st.success("Auto scanning started. Scans every hour during NSE market hours (09:15-15:30 IST).")
+                st.success("Auto scanning started. Scans every 15 minutes during NSE market hours (09:15-15:30 IST).")
                 st.rerun()
     with col_c:
         st.caption("Keep terminal open for background scanning.")

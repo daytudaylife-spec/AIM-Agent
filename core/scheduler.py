@@ -35,6 +35,10 @@ class AutoScanner:
         if self._thread:
             self._thread.join(timeout=5)
 
+    def is_alive(self):
+        """Return True if the background thread is running."""
+        return bool(self._thread and self._thread.is_alive())
+
     def _loop(self):
         while not self._stop.is_set():
             try:
