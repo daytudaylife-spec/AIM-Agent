@@ -392,6 +392,11 @@ if page == "Dashboard":
 
     st.divider()
 
+    engine = st.session_state.engine
+    settings = load_settings()
+    # Auto daily credit
+    engine.add_daily_contribution()
+
     # --- 25% Agent Activity Panel (left) ---
     with st.sidebar:
         st.subheader("🤖 Agent Activity")
@@ -429,7 +434,6 @@ if page == "Dashboard":
     geo = refresh_geopolitics()
     st.session_state.geo_data = geo
 
-    engine = st.session_state.engine
     settings = load_settings()
     # Auto daily credit
     engine.add_daily_contribution()
