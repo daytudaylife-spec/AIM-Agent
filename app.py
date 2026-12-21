@@ -16,7 +16,8 @@ from config import (
     MAX_RISK_PER_TRADE_PERCENT, MAX_PORTFOLIO_EXPOSURE_PERCENT,
     STOP_LOSS_ATR_MULTIPLIER, SEGMENT_SYMBOLS, TELEGRAM_BOT_TOKEN, AUTO_DEBIT_PER_STOCK,
     AUTO_TRADE_ENABLED_DEFAULT, GEOPOLITICS_SENTIMENT_DEFAULT,
-    ADAPTIVE_ENABLE_DEFAULT, ADAPTIVE_RETRAIN_DAYS_DEFAULT, ADAPTIVE_TUNE_LOG_FILE
+    ADAPTIVE_ENABLE_DEFAULT, ADAPTIVE_RETRAIN_DAYS_DEFAULT, ADAPTIVE_TUNE_LOG_FILE,
+    load_settings, save_settings
 )
 from core.market_data import is_market_open, fetch_ohlcv, get_market_status, get_current_price, fetch_daily_history
 from core.signal_engine import analyze_asset
@@ -228,21 +229,6 @@ def load_watchlist():
 
 def save_watchlist(watchlist):
     save_json(WATCHLIST_FILE, watchlist)
-
-def load_settings():
-    return load_json(SETTINGS_FILE, {
-        "daily_contribution": DAILY_CONTRIBUTION_DEFAULT,
-        "auto_debit": AUTO_DEBIT_PER_STOCK,
-        "auto_trade": AUTO_TRADE_ENABLED_DEFAULT,
-        "geo_sentiment": GEOPOLITICS_SENTIMENT_DEFAULT,
-        "auto_scan": False,
-        "last_scan_time": None,
-        "adaptive_enable": ADAPTIVE_ENABLE_DEFAULT,
-        "adaptive_retrain_days": ADAPTIVE_RETRAIN_DAYS_DEFAULT
-    })
-
-def save_settings(settings):
-    save_json(SETTINGS_FILE, settings)
 
 def build_segment_items(top_n=15):
     """Build scan items from all configured segments, taking top_n per segment."""

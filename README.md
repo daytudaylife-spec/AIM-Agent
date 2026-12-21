@@ -117,6 +117,27 @@ pip install -r requirements.txt
 4. Find the `"chat": {"id": ...}` number — that is your **Chat ID**.
 5. In the app, go to **Telegram Recipients** and add this Chat ID.
 
+### 8. Configure via Environment Variables (recommended)
+All runtime configuration can be set through environment variables (create a `.env` file or set them in your shell). Env vars take priority over `data/settings.json` and hard‑coded defaults:
+
+| Env Var | Description | Default |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | Telegram bot token (from @BotFather) | — |
+| `AIM_DAILY_CONTRIBUTION` | Daily auto credit to Cash Wallet (₹) | `1000.0` |
+| `AIM_AUTO_DEBIT_PER_STOCK` | Max auto-debit per stock purchase (₹) | `500.0` |
+| `AIM_MAX_RISK_PER_TRADE_PERCENT` | Max risk per trade (%) | `0.5` |
+| `AIM_MAX_PORTFOLIO_EXPOSURE_PERCENT` | Max portfolio exposure per position (%) | `20.0` |
+| `AIM_STOP_LOSS_ATR_MULTIPLIER` | ATR multiplier for stop‑loss | `2.0` |
+| `AIM_TRANSACTION_COST_PERCENT` | Transaction cost per trade (%) | `0.05` |
+| `AIM_SCAN_INTERVAL_MINUTES` | Auto scanner interval (minutes) | `60` |
+| `AIM_GEOPOLITICS_SENTIMENT` | Default geopolitics sentiment | `Neutral` |
+| `AIM_GEOPOLITICS_REFRESH_MINUTES` | Geopolitics refresh interval (minutes) | `15` |
+| `AIM_AUTO_TRADE_ENABLED` | Enable auto trading (true/false) | `false` |
+| `AIM_ADAPTIVE_ENABLE` | Enable adaptive auto‑tune (true/false) | `false` |
+| `AIM_ADAPTIVE_RETRAIN_DAYS` | Adaptive retrain interval (days) | `30` |
+
+> 🔐 **Security:** Only `TELEGRAM_BOT_TOKEN` is a true secret — keep it in `.env` and never commit it. All other settings can be configured via env vars or left at defaults; nothing sensitive is stored in `data/settings.json`.
+
 ---
 
 ## ▶️ Running the Agent
