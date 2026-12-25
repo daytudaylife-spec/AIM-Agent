@@ -1,8 +1,8 @@
 # AIM-Agent
 
-A self-sufficient, local-first Indian market intelligence and paper-trading agent.
+A self-sufficient, local-first Indian & global market intelligence and autonomous paper-trading agent.
 
-**No login. No signup. No external database. No paid AI APIs. Everything stored on your own system in JSON files.**
+**No login. No signup. No external server database. No paid AI APIs. Everything stored locally in an auto-created SQLite WAL ledger (`data/aim_agent.db`) with atomic JSON mirrors.**
 
 ---
 
@@ -10,7 +10,7 @@ A self-sufficient, local-first Indian market intelligence and paper-trading agen
 
 ### Core Trading
 1. **Auto ₹1000 Daily Credit** → Every day, ₹1000 is automatically credited to your **Cash Wallet** (paper/virtual money).
-2. **Auto up to ₹500 Debit per Stock** → When the bot finds a BUY CANDIDATE, it automatically debits up to ₹500 from Cash Wallet and creates a position in the **Invested Wallet**.
+2. **Conviction-Weighted Auto Debit (Default Base ₹500)** → When the bot confirms a `BUY CANDIDATE` on an open market, it scales virtual allocation (`1.0x–1.5x` base debit within risk/exposure caps) from Cash Wallet to **Invested Wallet**.
 3. **3-Wallet System**:
    - **Cash Wallet**: Available cash for new investments
    - **Invested Wallet**: Principal locked in open positions
@@ -33,15 +33,19 @@ A self-sufficient, local-first Indian market intelligence and paper-trading agen
 
 ### Analytics & Testing
 15. **Performance Analytics** → Win rate, avg P&L, total P&L by symbol with win-rate bar chart.
-16. **Historical Backtesting** → Test on 6 months of daily data with equity curve.
+16. **Historical Backtesting (`1h / 60d` & `1d / 6mo`)** → Validates strategy on intraday/swing hourly or daily history with Profit Factor, Win Rate, Max Drawdown, and equity curve.
 17. **Multi-Strategy Backtest Comparison** → Compare Default, Conservative, and Aggressive parameter sets side-by-side with equity curves.
 18. **CSV Export** → Download trades and positions as CSV for external analysis (Excel, etc.).
 
 ### Safety & Automation
 19. **Daily Circuit Breakers** → Pause auto-trade when daily loss limit or profit target is hit.
-20. **Backtest Validation Gate** → Auto Trade cannot be enabled until a backtest is run.
-21. **Adaptive Auto-Tune** → Re-runs parameter sweeps and applies best-performing thresholds.
-22. **Telegram Alerts** → Scan results, auto-buys, stop-loss sells, trailing stop updates sent to approved recipients.
+20. **1h / 1d Backtest Parity & Profit Factor Gate** → Defaults to `1h (60d)` intraday/swing parity (with `1d / 6mo` fallback), computes Profit Factor, and supports optional positive-expectancy gating (`Return ≥ 0% or PF ≥ 1.0`).
+21. **Momentum-Pullback + ADX / VWAP Calibration** → Captures healthy uptrend pullbacks (`EMA20 > EMA50` + RSI pullbacks) with `ADX(14)` trend strength and session `VWAP` alignment.
+22. **NSE Exchange Holiday Calendar** → Built-in 2025–2027 NSE holiday schedule (`NSE_HOLIDAYS`, extendable via `AIM_NSE_HOLIDAYS`) so NSE stays closed on holidays while US & 24/7 Crypto remain active.
+23. **Conviction Sizing & Partial Profit (+1.5R)** → Scales allocation `1.0x–1.5x` by signal conviction under risk caps and automatically books `50%` at `+1.5R` while ratcheting stop-loss to breakeven.
+24. **Local SQLite WAL ACID Ledger (`data/aim_agent.db`)** → Persists `scan_runs → signals → trades` foreign-key lineage alongside JSON mirrors.
+25. **Standalone Headless Worker (`core/worker.py`)** → Run autonomous scanning completely independent of the browser UI via `python -m core.worker --interval 15 --mode active_markets`.
+26. **Adaptive Auto-Tune & Telegram Alerts** → Parameter sweeps and formatted alerts sent to approved recipients.
 
 ---
 
@@ -49,37 +53,117 @@ A self-sufficient, local-first Indian market intelligence and paper-trading agen
 
 ```
 AIM-Agent/
-├── app.py                 # Streamlit dashboard (run this)
-├── config.py              # Settings, watchlist, file paths
+├── app.py                 # Streamlit dashboard router (run this: streamlit run app.py)
+├── config.py              # Settings, watchlist, file paths, env var defaults
 ├── .env                   # Your Telegram bot token (copy from .env.example)
 ├── requirements.txt       # Python dependencies
 ├── README.md              # This file
 ├── core/
 │   ├── __init__.py
-│   ├── market_data.py     # yfinance + NSE market hours + caching
-│   ├── indicators.py      # RSI, EMA, MACD, ATR, support/resistance
-│   ├── signal_engine.py   # Signal classification + geopolitics modifier
-│   ├── risk_manager.py    # Position sizing & exposure limits
-│   ├── paper_trading.py   # 3-wallet engine + journaling + CSV export + trailing stops
+│   ├── assets/
+│   │   └── style.css      # All CSS/design system (extracted from app.py)
+│   ├── app_helpers.py     # Shared JSON helpers, watchlist/settings loaders
+│   ├── backtest.py        # Historical backtest engine (1h/60d & 1d/6mo + Profit Factor)
+│   ├── database.py        # Local SQLite WAL ACID ledger (scan_runs -> signals -> trades)
 │   ├── geopolitics.py     # RSS news sentiment + manual override
+│   ├── indicators.py      # RSI, EMA, MACD, ATR, ADX, VWAP, support/resistance
+│   ├── market_data.py     # yfinance + NSE market/holiday hours + caching
+│   ├── market_discovery.py# Full-market geopolitics sector plan & auto-watchlist curation
 │   ├── notifications.py   # Telegram Bot API + recipients
-│   ├── scheduler.py       # Hourly background scanner + geo refresh
 │   ├── optimizer.py       # Adaptive learning: param grid, auto-tune
-│   └── backtest.py        # Historical backtest engine
-└── data/                  # Auto-created. All JSON files live here:
+│   ├── paper_trading.py   # 3-wallet engine + partial +1.5R + journaling + CSV export + SQLite sync
+│   ├── risk_manager.py    # Position sizing, conviction allocation & exposure limits
+│   ├── scan_service.py    # Pure scan cycle logic (no Streamlit, testable)
+│   ├── scheduler.py       # Background scanner + geo refresh
+│   ├── signal_engine.py   # Pullback continuation + ADX/VWAP + geopolitics modifier
+│   ├── ui_components.py   # Shared CommonMark-safe UI widgets & diagnostics
+│   └── worker.py          # Standalone headless CLI worker (`python -m core.worker`)
+├── pages/                 # Streamlit page modules (each exports a render() fn)
+│   ├── __init__.py
+│   ├── analytics.py       # Performance analytics page
+│   ├── backtest.py        # Historical backtest page
+│   ├── dashboard.py       # Dashboard page (wallets, heatmap, signals)
+│   ├── geopolitics.py     # Geopolitics sentiment page
+│   ├── info.py            # About / agent workflow page
+│   ├── portfolio.py       # Portfolio / open positions page
+│   ├── run_analysis.py    # Run market analysis page
+│   ├── settings.py        # Settings / risk / adaptive learning page
+│   ├── telegram_recipients.py  # Telegram notification recipients page
+│   ├── trade_history.py   # Trade journaling / CSV export page
+│   └── wallet.py          # 3-wallet system page
+├── tests/                 # pytest suite (104 tests)
+│   ├── __init__.py
+│   ├── conftest.py
+│   ├── test_app_import.py
+│   ├── test_backtest.py
+│   ├── test_config.py
+│   ├── test_e2e_flow.py
+│   ├── test_indicators.py
+│   ├── test_market_data.py
+│   ├── test_notifications.py
+│   ├── test_paper_trading.py
+│   ├── test_risk_manager.py
+│   ├── test_scan_service.py
+│   └── test_signal_engine.py
+└── data/                  # Auto-created on first visit/run (DO NOT clear cache/data):
+    ├── aim_agent.db       # Local SQLite WAL ACID ledger (portfolio, scan_runs -> signals -> trades)
     ├── watchlist.json
     ├── portfolio.json
     ├── trades.json
     ├── recipients.json
     ├── settings.json
     ├── signals_log.json
+    ├── notifications.json
     ├── geopolitics.json
     ├── backtest.json
+    ├── premarket_plan.json# Staged holiday / next-market-open NSE stock suggestions
     ├── adaptive_best_params.json
     ├── adaptive_tune_log.json
-    ├── signal_outcomes.json
-    └── market_cache/      # Local market data cache
+    └── market_cache/      # Period/interval-isolated OHLCV cache for accurate indicators & holidays
 ```
+
+---
+
+## 🏗️ Modular Architecture
+
+The codebase is split into four clear layers for maintainability, responsiveness, and testability:
+
+| Layer | Location | Responsibility |
+|-------|----------|----------------|
+| **Router & Main Nav** | `app.py` | Page config, auto SQLite ACID init (`ensure_sqlite_ledger`), responsive top brand bar + horizontal main navigation menu, shared runtime sync |
+| **UI Pages** | `pages/*.py` | 12 responsive Streamlit page modules (`render()` exports) |
+| **Shared UI Components** | `core/ui_components.py` | Escaped KPI grids, status cards, diagnostics, cache-preservation notice, interactive signal charts |
+| **Core Logic** | `core/*.py` | Thread-safe SQLite WAL + atomic JSON persistence, market/holiday data, ADX/VWAP signal engine, conviction sizing, paper trading, autonomous scheduler |
+| **Headless CLI Worker** | `core/worker.py` | Standalone 24/7 autonomous daemon (`python -m core.worker`) independent of browser tabs |
+| **CSS** | `core/assets/style.css` | Responsive multi-device CSS (mobile 320px+, tablet, laptop, desktop) |
+
+**Key files:**
+- `core/database.py` — Local SQLite WAL ACID ledger (`ensure_sqlite_ledger`, `scan_runs -> signals -> trades` foreign-key lineage), automatically created and backfilled from JSON on first visit.
+- `core/scan_service.py` — `ScanService` class + process-wide singleton autonomous runtime (`start_autonomous_scanner`, `stop_autonomous_scanner`, `prepare_holiday_and_next_open_plan`). Pure Python, no Streamlit imports.
+- `core/market_discovery.py` — Geopolitics macro regime detection, sector rotation adjustments, full-market universe assembly, holiday/next-open NSE gameplan selection, and autonomous Watchlist promotion/pruning.
+- `core/app_helpers.py` — Thread-safe atomic JSON I/O (`DATA_LOCK`), watchlist/settings loaders (honoring `AIM_*` env overrides), persistent notification sync.
+- `core/paper_trading.py` — 3-wallet engine with fractional paper support, partial profit booking (`50%` at `+1.5R` + breakeven SL), duplicate-position protection, take-profit, `EXIT REVIEW` exits, and NSE EOD profit lock.
+- `pages/dashboard.py` through `pages/info.py` — One module per top-nav tab.
+
+### E2E Autonomous Flow
+
+When you click **▶ Start Auto Agent** in the top header bar (or run `python -m core.worker`):
+
+1. Local SQLite ACID database (`data/aim_agent.db`) is automatically initialized on visit/start and linked with existing JSON snapshots.
+2. A process-wide singleton `AutoScanner` thread starts (persisted via `settings.json` so it auto-resumes on restart).
+3. Every 15 minutes: refreshes geopolitics sentiment from RSS feeds.
+4. At your configured interval (default 15 min in UI/worker, env default `AIM_SCAN_INTERVAL_MINUTES=60`) and mode (`active_markets` for NSE + US + Crypto 24/7, `all_24_7`, or `nse_only`): runs `ScanService.run_scan_cycle()`:
+   - Credits daily virtual cash contribution if a new day started.
+   - Autonomously runs baseline `1h (60d)` backtest validation (with `1d / 6mo` fallback) when missing/invalidated (unlocking Auto Trade; optionally requires `Return >= 0%` or `Profit Factor >= 1.0`).
+   - Refreshes live geopolitics sentiment and derives macro sector regime (`RISK_ON`, `DEFENSIVE_RISK_OFF`, `BALANCED`).
+   - **Holiday / Off-Hours Preparation:** When NSE is closed (NSE exchange holiday, weekend, or off-hours), inspects previous trading days' completed OHLCV + geopolitics and stages top suggested NSE stocks into `data/premarket_plan.json` for the next open session (`09:15 IST`, skipping holidays & weekends) **without** placing closed-market NSE buys (`trade_open_markets_only`).
+   - **Live Open-Market Execution:** When a market is open (including `24/7` Crypto anytime, US hours, and NSE `09:15–15:30 IST`), concurrently scans the complete `MARKET_UNIVERSE` + open positions + `premarket_staged` candidates + watchlist using `EMA20/50`, pullback RSI, `ADX(14)`, `VWAP`, `MACD`, Volume MA, and open-time geopolitics sector bonuses.
+   - Checks daily circuit breakers (loss limit / profit target).
+   - Executes Stop-Loss / Trailing-Stop sells, **Partial Profit Booking (`50%` at `+1.5R` + SL → breakeven)**, Auto Take-Profit targets, `EXIT REVIEW` bearish exits, and NSE EOD Profit Lock (`15:05–15:28 IST`).
+   - Raises ATR trailing stops on remaining open positions, promotes top discoveries to Watchlist, and auto-buys qualified open-market `BUY CANDIDATE` setups with conviction-weighted sizing (`1.0x–1.5x`).
+   - Persists full `scan_runs → signals → trades` lineage into SQLite (`aim_agent.db`) + JSON logs and sends Telegram alerts.
+
+> ⚠️ **Important Notice — Do NOT Clear Browser Site Data or Local `data/` Cache:** Keep `data/market_cache/` (`1h/60d` & `1d/6mo` candles for accurate RSI/EMA/ADX/VWAP/ATR & holiday prior-day prep), `data/aim_agent.db`, `backtest.json`, `premarket_plan.json`, `portfolio.json`, and `settings.json` intact, and keep your system clock in `Asia/Kolkata (IST)`.
 
 ---
 
@@ -157,6 +241,20 @@ All runtime configuration can be set through environment variables (create a `.e
 | `AIM_GEOPOLITICS_REFRESH_MINUTES` | Geopolitics refresh interval (minutes) | `15` |
 | `AIM_AUTO_TRADE_ENABLED` | Enable auto trading (true/false) | `false` |
 | `AIM_AUTO_SELL_STOP_LOSS` | Auto sell stop‑losses (true/false) | `true` |
+| `AIM_ALLOW_FRACTIONAL_PAPER` | Allow fractional paper units for high-priced assets | `true` |
+| `AIM_SCAN_MODE` | Autonomous market mode (`active_markets`, `all_24_7`, `nse_only`) | `active_markets` |
+| `AIM_AUTO_MARKET_DISCOVERY` | Scan complete multi-sector `MARKET_UNIVERSE` | `true` |
+| `AIM_AUTO_WATCHLIST_SYNC` | Auto-promote top candidates & prune weak auto entries | `true` |
+| `AIM_MAX_WATCHLIST_SIZE` | Max symbols retained in auto-managed watchlist | `35` |
+| `AIM_CONVICTION_SIZING` | Scale allocation `1.0x–1.5x` by signal conviction | `true` |
+| `AIM_PARTIAL_PROFIT_BOOKING` | Book `50%` at `+1.5R` and move SL to breakeven | `true` |
+| `AIM_AUTO_TAKE_PROFIT` | Auto exit on target price or TP % hit | `true` |
+| `AIM_TAKE_PROFIT_PERCENT` | Fallback take-profit target (%) | `3.0` |
+| `AIM_AUTO_SIGNAL_EXIT` | Auto exit on bearish `EXIT REVIEW` signal | `true` |
+| `AIM_EOD_PROFIT_LOCK` | Lock net-positive NSE gains during `15:05–15:28 IST` | `true` |
+| `AIM_BACKTEST_TIMEFRAME` | Autonomous validation timeframe (`1h` or `1d`) | `1h` |
+| `AIM_REQUIRE_POSITIVE_BACKTEST` | Require Return ≥ 0% or Profit Factor ≥ 1.0 | `false` |
+| `AIM_NSE_HOLIDAYS` | Comma-separated extra `YYYY-MM-DD` NSE holidays | `""` |
 | `AIM_DAILY_LOSS_LIMIT` | Daily loss limit in ₹ (pause auto‑trade if hit) | `500.0` |
 | `AIM_DAILY_PROFIT_TARGET` | Daily profit target in ₹ (pause auto‑trade if hit) | `1000.0` |
 | `AIM_REQUIRE_BACKTEST_VALIDATION` | Require backtest before enabling auto‑trade (true/false) | `true` |
@@ -175,37 +273,38 @@ streamlit run app.py
 ```
 This opens `http://localhost:8501` in your browser.
 
-### Pages in the Dashboard
+### Pages in the Dashboard (Top Main Navigation)
 | Page | Purpose |
 |------|---------|
-| **Dashboard** | Overview, 3 wallets, geopolitics, sector heatmap, latest signals, Run Analysis button, Start/Stop Auto Scan |
+| **Dashboard** | 3-wallet KPIs, Important Cache Notice, Next Market Open Holiday Gameplan, agent transparency, geopolitics, sector heatmap, `ADX`/`VWAP` signals |
 | **Wallet** | 3-wallet balances, daily ₹1000 credit, auto trade toggle |
-| **Run Analysis** | Detailed scan results for every asset in watchlist |
-| **Portfolio** | Open positions, current values, stop-loss/trailing stop exit alerts, equity curve |
-| **Trade History** | All simulated buy/sell trades with P&L, trade journaling notes, CSV export |
-| **Watchlist** | Add/remove NSE stocks, ETFs, gold, penny stocks, crypto, US stocks |
-| **Geopolitics** | Refresh RSS sentiment, set manual Bullish/Bearish/Neutral |
-| **Analytics** | Performance by symbol, win rate, avg P&L, win-rate bar chart |
-| **Backtest** | Test strategy on 6 months of historical data, multi-strategy comparison |
-| **Telegram Recipients** | Manage who receives alerts |
-| **Settings** | Risk parameters, Telegram token, auto debit, auto sell stop-loss, daily limits, backtest validation gate |
+| **Run Analysis** | Full-market or scoped scan with `ADX(14)` / `VWAP`, EMA/RSI/ATR charts & R:R breakdown |
+| **Portfolio** | Open positions, current values, partial-profit/breakeven & trailing stop status, equity curve |
+| **Trade History** | All simulated buy/sell trades, SQLite ACID `scan → signal → trade` lineage, editable notes, CSV export |
+| **Watchlist** | Add/remove NSE stocks, ETFs, gold, penny stocks, crypto, US stocks (manual & auto-added) |
+| **Geopolitics** | Refresh RSS sentiment, inspect macro regime, set manual Bullish/Bearish/Neutral |
+| **Analytics** | Performance by symbol, win rate, avg P&L, profit factor, efficiency score |
+| **Backtest** | Test `1h (60d Intraday/Swing)` or `1d (6mo Daily)` strategy with Profit Factor & multi-strategy comparison |
+| **Telegram Recipients** | Manage approved Telegram chat recipients |
+| **Settings** | Risk limits, conviction sizing, partial profit booking, holiday-aware health check, SQLite WAL & adaptive tuning |
+| **Info** | Architecture, E2E workflow, cache preservation notice, and paper-trading disclaimer |
 
 ---
 
-## 🔄 Auto Scanning (Every Hour)
+## 🔄 Auto Scanning (`AutoScanner` & Headless Worker)
 
-Click **START AUTO SCANNING** on the Dashboard.  
-The agent runs in a background thread and:
+Click **▶ Start Auto Agent** in the top bar (or run `python -m core.worker --interval 15 --mode active_markets`).
+The autonomous scanner runs in a singleton background daemon thread (or standalone CLI process) and:
 
-1. **Refreshes geopolitics** every 15 minutes (and before every scan).
-2. **Auto-updates trailing stops** — moves stop-loss up as price rises (never down).
-3. **Auto-sells stop‑losses** — sells any open position whose current price ≤ stop‑loss or trailing stop.
-4. **Checks daily circuit breakers** — pauses auto‑trading if daily loss limit or profit target is hit.
-5. **Scans markets** every hour during NSE market hours (09:15–15:30 IST, Mon–Fri).
-6. **Auto-buys** up to ₹500 worth of any BUY CANDIDATE if auto trade is enabled (requires backtest validation first).
-7. **Sends Telegram alerts** to your approved recipients.
+1. **Refreshes geopolitics** every 15 minutes and derives macro sector adjustments.
+2. **Holiday & Off-Hours Prep** — When NSE is closed (NSE Exchange Holidays such as Christmas/Republic Day/Diwali, weekends, or off-hours), inspects previous trading days' completed OHLCV + geopolitics and stages top NSE suggestions for the next open session (`09:15 IST`), holding closed NSE buy orders until open.
+3. **Auto-updates trailing stops** — moves ATR trailing stops upward only as price rises.
+4. **Auto-sells exits & partial profits** — triggers Stop-Loss/Trailing-Stop sells, `50%` at `+1.5R` partial booking (+ SL moved to breakeven), Take-Profit hits, `EXIT REVIEW` reversals, and NSE EOD Profit Lock (`15:05–15:28 IST`).
+5. **Checks daily circuit breakers** — pauses auto‑trading if daily loss limit or profit target is hit.
+6. **Live Open-Market Execution** — scans open markets (`active_markets` = NSE `09:15–15:30 IST` + US hours + Crypto `24/7`, `all_24_7`, or `nse_only`), re-checks geopolitics *at open time*, and deploys conviction-weighted virtual capital (`1.0x–1.5x`) on qualified `BUY CANDIDATE` setups.
+7. **Logs ACID lineage & sends Telegram alerts** — records `scan_runs → signals → trades` into `data/aim_agent.db` and notifies approved recipients.
 
-> ⚠️ **Important:** The Streamlit terminal/window must stay open for auto-scanning to work. If you close it, the background thread stops. For 24/7 cloud deployment later, run `app.py` on a VPS/Cloud server.
+> ⚠️ **Important:** Keep either the Streamlit server (`streamlit run app.py`) or headless worker (`python -m core.worker`) running for continuous background cycles, and **do not delete `data/market_cache/` or `data/aim_agent.db`**.
 
 ---
 
@@ -258,7 +357,7 @@ The best‑performing combo (by expectancy score) is saved to `data/adaptive_bes
 ## 📊 Backtesting
 
 ### Single Symbol Backtest
-Go to **Backtest** page, select a symbol, and run historical simulation. Shows total return %, win rate %, max drawdown %, equity curve, and trade history.
+Go to **Backtest** page, choose **Backtest Timeframe** (`1h (60d Intraday/Swing)` or `1d (6mo Daily)`), select a symbol, and run historical simulation. Shows total return %, Profit Factor, win rate %, max drawdown %, equity curve, and trade history.
 
 ### Multi-Strategy Comparison
 Compare **Default**, **Conservative**, and **Aggressive** parameter sets side-by-side:
@@ -312,9 +411,11 @@ The architecture is modular. You can easily add:
 
 ## 🚀 Auto Trading Setup & Workflow
 
-### 1. Start the Dashboard
+### 1. Start the Dashboard or Headless Worker
 ```powershell
 streamlit run app.py
+# Or run autonomously without a browser open:
+python -m core.worker --interval 15 --mode active_markets
 ```
 
 ### 2. Validate with Backtest
@@ -336,16 +437,17 @@ In the Dashboard, click **▶ START AUTO SCANNING**.
 
 ## 🔄 Agent Workflow — What Happens During Every Scan
 
-Every time the agent runs (manually via **RUN MARKET ANALYSIS NOW** or automatically every 15 minutes during NSE market hours), it follows this exact sequence:
+Every time the agent runs (manually via **Run Scan Now** or autonomously via **Auto Agent** / `python -m core.worker`), it follows this exact sequence:
 
 | Step | What Happens |
 |------|-------------|
-| **1. Scan Every 15 Minutes** | Runs only Mon–Fri, 09:15–15:30 IST (NSE hours). Scans all watchlist symbols (NSE stocks, ETFs, Gold ETFs, Penny/Small Caps, Crypto, US Stocks) and calculates RSI, EMA, MACD, ATR, volume, support/resistance for each. |
-| **2. Refresh Geopolitics Sentiment** | Pulls free RSS news headlines and combines with your manual Bullish/Bearish/Neutral view. Produces a sentiment score (-10 to +10) that boosts or dampens technical signals for that scan cycle. |
-| **3. Auto-Sell Stop-Losses** | Checks all open positions. Automatically sells any position where current price ≤ stop-loss OR trailing stop. Funds return to Cash Wallet. Sends Telegram alert. |
-| **4. Check Daily Circuit Breakers** | Calculates today's realized P&L. If daily loss limit is hit → auto-trading pauses for the day. If daily profit target is hit → auto-trading pauses for the day (locks in gains). |
-| **5. Auto-Buy on Qualified Signals** | For each BUY CANDIDATE signal: checks R:R ≥ 2:1, checks available Cash Wallet, auto-debits up to ₹500 per stock, creates a position with trailing stop initialized at entry stop-loss. |
-| **6. Send Telegram Alerts** | Sends complete scan summary to all approved recipients: market status, wallet balances, geopolitics sentiment, all BUY CANDIDATE signals, and any auto-sell stop-loss executions. |
+| **1. Scheduled & Open-Market Scan** | Runs at your configured interval (default 15m in app) in `active_markets`, `all_24_7`, or `nse_only` mode. Uses `1h` / `1d` OHLCV to compute `RSI`, pullback `EMA20/50`, `ADX(14)`, `VWAP`, `MACD`, `ATR`, Volume MA, and support/resistance. |
+| **2. Holiday / Off-Hours Pre-Market Prep** | When NSE is closed (NSE Exchange Holidays, weekends, or off-hours), checks previous trading days' data + geopolitics to stage Top NSE stock suggestions in `premarket_plan.json` for the next open (`09:15 IST`), holding closed NSE buy orders. |
+| **3. Geopolitics Sentiment & Regime** | Refreshes live RSS news + manual outlook (`-10` to `+10`) *at scan/open time*, choosing `RISK_ON`, `DEFENSIVE_RISK_OFF`, or `BALANCED` and adjusting sector scores before any buy decisions. |
+| **4. Exits, Partial Profit & Trailing Stops** | Executes Stop-Loss/Trailing-Stop sells, `50%` Partial Profit Booking at `+1.5R` (+ SL to breakeven), Take-Profit hits, `EXIT REVIEW` reversals, and NSE EOD Profit Lock (`15:05–15:28 IST`), then ratchets ATR trailing stops upward. |
+| **5. Daily Circuit Breakers** | Calculates today's realized P&L. Pauses auto-trading automatically if daily loss limit or profit target is reached. |
+| **6. Conviction Auto-Buy & Watchlist Sync** | On open markets, prioritizes confirmed `BUY CANDIDATE` & staged pre-market setups with `R:R >= gate`, allocates `1.0x–1.5x` base debit by conviction, and auto-curates `watchlist.json`. |
+| **7. SQLite ACID Lineage & Alerts** | Writes `scan_runs → signals → trades` atomically to `data/aim_agent.db` + JSON mirrors and sends formatted Telegram summaries to approved recipients. |
 
 ### ⚠️ Paper Trading Mode — Virtual Money Only
 - **No real money**, **no real brokerage**, **no real trades**.
@@ -363,7 +465,7 @@ This software is for **educational and research purposes only**. It does not pro
 ## 🛡️ Safety & Privacy
 
 - ✅ No login/signup required
-- ✅ No external database (SQL, cloud, etc.)
+- ✅ No external server database — local SQLite WAL (`data/aim_agent.db`) + atomic JSON mirrors only
 - ✅ No paid AI/OpenAI/Claude API keys
 - ✅ All data stays in `data/` folder on your computer
 - ✅ Telegram Bot Token stored in local `.env` file

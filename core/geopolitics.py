@@ -1,19 +1,9 @@
-import json
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
-from config import IST, GEOPOLITICS_FILE, GEOPOLITICS_REFRESH_MINUTES, GEOPOLITICS_SENTIMENT_DEFAULT
 
-def load_json(path, default):
-    try:
-        with open(path, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    except Exception:
-        return default
-
-def save_json(path, data):
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=2, default=str)
+from config import GEOPOLITICS_FILE, GEOPOLITICS_REFRESH_MINUTES, GEOPOLITICS_SENTIMENT_DEFAULT, IST
+from core.app_helpers import load_json, save_json
 
 # Free RSS feeds for Indian market news (fallback if any fails)
 GEO_RSS_FEEDS = [

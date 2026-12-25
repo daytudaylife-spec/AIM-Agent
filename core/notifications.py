@@ -1,19 +1,10 @@
-import json
-import requests
-from pathlib import Path
+import html
 from datetime import datetime
-from config import RECIPIENTS_FILE, TELEGRAM_BOT_TOKEN, IST
 
-def load_json(path, default):
-    try:
-        with open(path, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    except Exception:
-        return default
+import requests
 
-def save_json(path, data):
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=2, default=str)
+from config import IST, RECIPIENTS_FILE, TELEGRAM_BOT_TOKEN
+from core.app_helpers import load_json, save_json
 
 class TelegramNotifier:
     def __init__(self, bot_token=None):
@@ -89,16 +80,24 @@ def format_signal_message(scan_results, wallet_summary, geopolitics_data, market
     lines = []
     lines.append("<b>SMART ₹500 MARKET AGENT</b>")
     lines.append(f"Scan Time: {datetime.now(IST).strftime('%Y-%m-%d %H:%M:%S IST')}")
-    lines.append(f"Market Status: {market_status}")
-    lines.append(f"Geo Sentiment: {geopolitics_data.get('sentiment', 'Neutral')} (Score: {geopolitics_data.get('score', 0)})")
-    lines.append(f"💰 Cash: ₹{wallet_summary.get('cash', 0)} | 📈 Invested: ₹{wallet_summary.get('invested', 0)} | 💎 Gains: ₹{wallet_summary.get('gains', 0)}")
+    lines.append(f"Market Status: {html.escape(str(market_status))}")
+    sentiment = html.escape(str(geopolitics_data.get("sentiment", "Neutral")))
+    score = html.escape(str(geopolitics_data.get("score", 0)))
+    lines.append(f"Geo Sentiment: {sentiment} (Score: {score})")
+    lines.append(
+        f"💰 Cash: ₹{wallet_summary.get('cash', 0)} | "
+        f"📈 Invested: ₹{wallet_summary.get('invested', 0)} | "
+        f"💎 Gains: ₹{wallet_summary.get('gains', 0)}"
+    )
     lines.append("")
     lines.append("<b>Signals:</b>")
 
     for r in scan_results:
         emoji = "🟢" if r["signal"] == "BUY CANDIDATE" else "🟡" if r["signal"] in ("WATCH", "WAIT") else "🔴"
+        sym = html.escape(str(r.get("symbol", "")))
+        sig = html.escape(str(r.get("signal", "")))
         lines.append(
-            f"{emoji} {r['symbol']} | {r['signal']} | ₹{r['price']} | "
+            f"{emoji} {sym} | {sig} | ₹{r['price']} | "
             f"RSI {r['rsi']} | SL ₹{r['stop_loss']}"
         )
     lines.append("")
